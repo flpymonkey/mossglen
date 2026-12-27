@@ -20,8 +20,16 @@ def main() -> int:
     parser.add_argument("--wait", type=float, default=2.0, help="Seconds to read output after --cmd")
     args = parser.parse_args()
 
-    with serial.Serial(args.port, args.baud, timeout=0.2) as ser:
-        time.sleep(0.3)
+    ser = serial.Serial()
+    ser.port = args.port
+    ser.baudrate = args.baud
+    ser.timeout = 0.2
+    ser.dtr = False
+    ser.rts = False
+    ser.open()
+
+    with ser:
+        time.sleep(0.2)
         ser.reset_input_buffer()
 
         if args.cmd:
