@@ -4,15 +4,15 @@
 #include "pins.h"
 
 #if MOSSGLEN_EPD_SSD1683
-// Standard CrowPanel 4.2" (400x300, SSD1683 / GDEY042T81)
+// CrowPanel 4.2" V1.0 (400x300, SSD1683 / GDEY042T81)
 using DisplayType = GxEPD2_BW<GxEPD2_420_GDEY042T81, GxEPD2_420_GDEY042T81::HEIGHT>;
 DisplayType display(GxEPD2_420_GDEY042T81(PIN_EPD_CS, PIN_EPD_DC, PIN_EPD_RST, PIN_EPD_BUSY));
 constexpr const char* EPD_DRIVER_NAME = "GxEPD2_420_GDEY042T81 (SSD1683)";
 #else
-// Fallback for UC8176 / UC8276C revisions
-using DisplayType = GxEPD2_BW<GxEPD2_420, GxEPD2_420::HEIGHT>;
-DisplayType display(GxEPD2_420(PIN_EPD_CS, PIN_EPD_DC, PIN_EPD_RST, PIN_EPD_BUSY));
-constexpr const char* EPD_DRIVER_NAME = "GxEPD2_420 (UC8176/UC8276)";
+// CrowPanel 4.2" V1.2+ (400x300, UC8276C / SE0420NQ04)
+using DisplayType = GxEPD2_BW<GxEPD2_420_SE0420NQ04, GxEPD2_420_SE0420NQ04::HEIGHT>;
+DisplayType display(GxEPD2_420_SE0420NQ04(PIN_EPD_CS, PIN_EPD_DC, PIN_EPD_RST, PIN_EPD_BUSY));
+constexpr const char* EPD_DRIVER_NAME = "GxEPD2_420_SE0420NQ04 (UC8276C)";
 #endif
 
 struct ButtonState {
@@ -137,10 +137,22 @@ void setup() {
 
     // CRITICAL: Power on the e-paper rail before SPI init
     pinMode(PIN_EPD_BUSY, INPUT);
+    pinMode(PIN_EPD_RST, OUTPUT);
     pinMode(PIN_EPD_PWR, OUTPUT);
     digitalWrite(PIN_EPD_PWR, HIGH);
+    delay(100);
+    Serial.printf("[PROBE] After PWR=HIGH: BUSY=%d\n", digitalRead(PIN_EPD_BUSY));
+
+    digitalWrite(PIN_EPD_RST, HIGH);
     delay(50);
-    Serial.printf("[MOSSGLEN] GPIO7 display power rail enabled (HIGH). BUSY(IO48)=%d\n", digitalRead(PIN_EPD_BUSY));
+    digitalWrite(PIN_EPD_RST, LOW);
+    delay(20);
+    Serial.printf("[PROBE] During RST=LOW: BUSY=%d\n", digitalRead(PIN_EPD_BUSY));
+    digitalWrite(PIN_EPD_RST, HIGH);
+    delay(10);
+    Serial.printf("[PROBE] 10ms after RST=HIGH: BUSY=%d\n", digitalRead(PIN_EPD_BUSY));
+    delay(200);
+    Serial.printf("[PROBE] 210ms after RST=HIGH: BUSY=%d\n", digitalRead(PIN_EPD_BUSY));
 
     // Initialize custom SPI bus for CrowPanel 4.2"
     SPI.begin(PIN_EPD_CLK, -1, PIN_EPD_MOSI, PIN_EPD_CS);
