@@ -146,10 +146,12 @@ static void drawTerrainAndCreek(DisplayType& d, const VillageState& state) {
     fillDitherRect(d, 0, 220, 400, 35, 7);
     d.drawFastHLine(0, 220, 400, GxEPD_BLACK);
     d.drawFastHLine(0, 221, 400, GxEPD_BLACK);
-    // Water ripples
+    // Animated water ripples
+    int16_t rippleShift = (state.sceneTick % 4) * 5;
     for (int16_t rx = 18; rx < 380; rx += 46) {
-        d.drawFastHLine(rx, 232 + ((rx / 46) % 2) * 8, 16, GxEPD_WHITE);
-        d.drawFastHLine(rx + 20, 243, 10, GxEPD_WHITE);
+        int16_t sx = (rx + rippleShift) % 384;
+        d.drawFastHLine(sx, 232 + ((rx / 46) % 2) * 8, 16, GxEPD_WHITE);
+        d.drawFastHLine((sx + 20) % 388, 243, 10, GxEPD_WHITE);
     }
 
     // Starter weathered canvas tent & simmering camp kettle (heart of Mossglen)
@@ -157,10 +159,11 @@ static void drawTerrainAndCreek(DisplayType& d, const VillageState& state) {
     d.fillTriangle(tx, ty - 22, tx - 20, ty + 6, tx + 20, ty + 6, GxEPD_WHITE);
     d.drawTriangle(tx, ty - 22, tx - 20, ty + 6, tx + 20, ty + 6, GxEPD_BLACK);
     d.fillTriangle(tx, ty - 8, tx - 6, ty + 6, tx + 6, ty + 6, GxEPD_BLACK);
-    // Camp kettle & steam
+    // Camp kettle & animated rising steam
     d.fillCircle(tx + 28, ty + 3, 5, GxEPD_BLACK);
-    d.drawLine(tx + 26, ty - 4, tx + 28, ty - 9, GxEPD_BLACK);
-    d.drawLine(tx + 30, ty - 5, tx + 28, ty - 11, GxEPD_BLACK);
+    int8_t sw = (state.sceneTick & 1) ? 2 : -2;
+    d.drawLine(tx + 26, ty - 4, tx + 28 + sw, ty - 10, GxEPD_BLACK);
+    d.drawLine(tx + 30, ty - 5, tx + 28 - sw, ty - 12, GxEPD_BLACK);
 }
 
 static void drawLandmarkStage(DisplayType& d, int idx, BuildStage stage, int pct) {
@@ -275,58 +278,91 @@ static void drawLandmarkStage(DisplayType& d, int idx, BuildStage stage, int pct
     }
 }
 
-static void drawVillagerSprite(DisplayType& d, int idx, int16_t x, int16_t y, bool sleeping, bool focused) {
+static void drawVillagerSprite(DisplayType& d, int idx, int16_t x, int16_t y,
+                               bool sleeping, bool focused,
+                               int8_t facing = 1, uint8_t animFrame = 0,
+                               bool carrying = false, uint8_t workTicks = 0) {
+    // Subtle 1-bit walk bob when awake
+    int16_t by = (!sleeping && animFrame) ? (y - 2) : y;
+
     // White halo for crisp 1-bit readability over dithered hills
-    d.fillCircle(x, y - 6, 10, GxEPD_WHITE);
+    d.fillCircle(x, by - 6, 11, GxEPD_WHITE);
 
     switch (idx) {
         case V_BRAM: // Wide leaf-hat mason
-            d.fillRect(x - 9, y - 13, 18, 3, GxEPD_BLACK);
-            d.fillTriangle(x, y - 18, x - 6, y - 13, x + 6, y - 13, GxEPD_BLACK);
-            d.fillRect(x - 5, y - 10, 10, 9, GxEPD_BLACK);
-            d.drawPixel(x - 2, y - 8, GxEPD_WHITE);
-            d.drawPixel(x + 2, y - 8, GxEPD_WHITE);
+            d.fillRect(x - 9, by - 13, 18, 3, GxEPD_BLACK);
+            d.fillTriangle(x, by - 18, x - 6, by - 13, x + 6, by - 13, GxEPD_BLACK);
+            d.fillRect(x - 5, by - 10, 10, 8, GxEPD_BLACK);
+            d.drawPixel(x - 2 + facing, by - 8, GxEPD_WHITE);
+            d.drawPixel(x + 2 + facing, by - 8, GxEPD_WHITE);
             break;
         case V_PIP: // Goggles & hair tuft tinkerer
-            d.drawLine(x, y - 17, x + 3, y - 14, GxEPD_BLACK);
-            d.fillCircle(x, y - 10, 5, GxEPD_BLACK);
-            d.drawCircle(x - 2, y - 10, 2, GxEPD_WHITE);
-            d.drawCircle(x + 2, y - 10, 2, GxEPD_WHITE);
-            d.fillRect(x - 4, y - 5, 8, 5, GxEPD_BLACK);
+            d.drawLine(x, by - 17, x + 3 * facing, by - 14, GxEPD_BLACK);
+            d.fillCircle(x, by - 10, 5, GxEPD_BLACK);
+            d.drawCircle(x - 2, by - 10, 2, GxEPD_WHITE);
+            d.drawCircle(x + 2, by - 10, 2, GxEPD_WHITE);
+            d.fillRect(x - 4, by - 5, 8, 4, GxEPD_BLACK);
             break;
         case V_FERN: // Scarf & head sprout botanist
-            d.drawFastVLine(x, y - 18, 4, GxEPD_BLACK);
-            d.drawPixel(x - 2, y - 17, GxEPD_BLACK);
-            d.drawPixel(x + 2, y - 17, GxEPD_BLACK);
-            d.fillCircle(x, y - 11, 4, GxEPD_BLACK);
-            d.fillTriangle(x, y - 8, x - 6, y, x + 6, y, GxEPD_BLACK);
-            d.drawFastHLine(x - 5, y - 7, 10, GxEPD_WHITE); // scarf
+            d.drawFastVLine(x, by - 18, 4, GxEPD_BLACK);
+            d.drawPixel(x - 2, by - 17, GxEPD_BLACK);
+            d.drawPixel(x + 2, by - 17, GxEPD_BLACK);
+            d.fillCircle(x, by - 11, 4, GxEPD_BLACK);
+            d.fillTriangle(x, by - 8, x - 6, by - 1, x + 6, by - 1, GxEPD_BLACK);
+            d.drawFastHLine(x - 5, by - 7, 10, GxEPD_WHITE); // scarf
             break;
         case V_T04: // Round patchwork kettle-bot
-            d.drawFastVLine(x, y - 17, 4, GxEPD_BLACK);
-            d.fillCircle(x, y - 17, 1, GxEPD_BLACK);
-            d.fillCircle(x, y - 7, 6, GxEPD_BLACK);
-            d.drawLine(x + 5, y - 8, x + 9, y - 11, GxEPD_BLACK); // spout
-            d.fillRect(x - 3, y - 9, 6, 3, GxEPD_WHITE); // visor
+            d.drawFastVLine(x, by - 17, 4, GxEPD_BLACK);
+            d.fillCircle(x, by - 17, 1, GxEPD_BLACK);
+            d.fillCircle(x, by - 7, 6, GxEPD_BLACK);
+            d.drawLine(x + 5 * facing, by - 8, x + 9 * facing, by - 11, GxEPD_BLACK); // spout
+            d.fillRect(x - 3, by - 9, 6, 3, GxEPD_WHITE); // visor
             break;
         case V_KAI: // Pointed hood & chime staff
-            d.fillTriangle(x, y - 18, x - 6, y - 8, x + 6, y - 8, GxEPD_BLACK);
-            d.fillRect(x - 4, y - 8, 8, 8, GxEPD_BLACK);
-            d.drawFastVLine(x + 7, y - 16, 16, GxEPD_BLACK); // chime staff
-            d.drawPixel(x + 8, y - 14, GxEPD_BLACK);
+            d.fillTriangle(x, by - 18, x - 6, by - 8, x + 6, by - 8, GxEPD_BLACK);
+            d.fillRect(x - 4, by - 8, 8, 7, GxEPD_BLACK);
+            d.drawFastVLine(x + 7 * facing, by - 16, 16, GxEPD_BLACK); // chime staff
+            d.drawPixel(x + 8 * facing, by - 14, GxEPD_BLACK);
             break;
+    }
+
+    // Little alternating walking feet pixels
+    if (!sleeping) {
+        if (animFrame) {
+            d.fillRect(x - 4, y - 1, 2, 2, GxEPD_BLACK);
+            d.fillRect(x + 2, y,     2, 2, GxEPD_BLACK);
+        } else {
+            d.fillRect(x - 3, y,     2, 2, GxEPD_BLACK);
+            d.fillRect(x + 3, y - 1, 2, 2, GxEPD_BLACK);
+        }
+    }
+
+    // Carrying timber/stone crate toward active build site
+    if (carrying && !sleeping) {
+        int16_t cx = x + (facing > 0 ? 6 : -12);
+        d.fillRect(cx, by - 8, 6, 5, GxEPD_WHITE);
+        d.drawRect(cx, by - 8, 6, 5, GxEPD_BLACK);
+        d.drawFastHLine(cx, by - 6, 6, GxEPD_BLACK);
+    }
+
+    // Hammering sparks when actively working at build site
+    if (workTicks > 0 && !sleeping) {
+        int16_t sx = x + 8 * facing;
+        d.drawPixel(sx, by - 15, GxEPD_BLACK);
+        d.drawPixel(sx + 2 * facing, by - 17, GxEPD_BLACK);
+        d.drawPixel(sx + 3 * facing, by - 13, GxEPD_BLACK);
     }
 
     if (sleeping) {
         d.setTextColor(GxEPD_BLACK);
         d.setTextSize(1);
-        d.setCursor(x + 6, y - 22);
+        d.setCursor(x + 6, by - (animFrame ? 24 : 21));
         d.print("zZ");
     }
 
     if (focused) {
         // Playdate-style inverted selection caret above villager
-        d.fillTriangle(x, y - 20, x - 5, y - 26, x + 5, y - 26, GxEPD_BLACK);
+        d.fillTriangle(x, by - 20, x - 5, by - 26, x + 5, by - 26, GxEPD_BLACK);
     }
 }
 
@@ -383,9 +419,14 @@ static void drawDioramaView(DisplayType& d, const VillageState& state, const UiS
     }
 
     for (int i = 0; i < NUM_VILLAGERS; i++) {
-        drawVillagerSprite(d, i, state.villagers[i].posX, state.villagers[i].posY,
-                           state.villagers[i].activity == ACT_SLEEPING,
-                           i == ui.focusedVillager);
+        const VillagerState& v = state.villagers[i];
+        drawVillagerSprite(d, i, v.posX, v.posY,
+                           v.activity == ACT_SLEEPING,
+                           i == ui.focusedVillager,
+                           v.facing ? v.facing : 1,
+                           v.animFrame,
+                           v.carrying,
+                           v.workTicks);
     }
 
     drawBottomTicker(d, state, ui);
@@ -481,7 +522,7 @@ static void drawMenuView(DisplayType& d, const VillageState& state, const UiStat
         "Outpost Chronicle",
         "Villager Roster",
         (state.totalHours >= state.chimeReadyHour) ? "Ring Wind-Chime (Ready)" : "Ring Wind-Chime (Cooldown)",
-        state.buzzerEnabled ? "Chime Audio: ON" : "Chime Audio: MUTED",
+        state.motionEnabled ? "Live Motion: ON (8s steps)" : "Live Motion: PAUSED",
         "Force Full E-Paper Refresh",
     };
 

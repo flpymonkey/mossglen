@@ -35,7 +35,9 @@ ButtonInput inputs[5] = {
 };
 
 constexpr unsigned long REAL_HOUR_MS = 3600000UL;
+constexpr unsigned long ANIM_STEP_MS = 8000UL; // Villager walk/work step every 8s on diorama
 unsigned long lastSimTickMs = 0;
+unsigned long lastAnimTickMs = 0;
 
 static void playChimeTone(uint16_t freq, uint16_t durMs) {
     if (!village.buzzerEnabled) return;
@@ -138,7 +140,7 @@ static void handleInputAction(int btnIdx, bool isLongPress) {
                     }
                     redraw(false);
                 } else if (ui.menuSelection == 4) {
-                    village.buzzerEnabled = !village.buzzerEnabled;
+                    village.motionEnabled = !village.motionEnabled;
                     storageSave(village);
                     redraw(false);
                 } else if (ui.menuSelection == 5) {
@@ -221,6 +223,7 @@ static void handleSerialCommand(String cmd) {
         Serial.println("  agent <id> <act> <thought>     - inject Gemini agent state (0..4)");
         Serial.println("  chronicle <text>               - append Chronicle entry");
         Serial.println("  apply                          - save & redraw after agent sync");
+        Serial.println("  step | motion on|off           - step or toggle live villager movement");
         Serial.println("  refresh                        - force full e-paper refresh");
         Serial.println("  reset                          - reset village back to Week 1 Day 1");
     } else if (cmd == "ping") {
@@ -347,6 +350,14 @@ static void handleSerialCommand(String cmd) {
         setToast("Gemini villager minds synced!");
         redraw(true);
         Serial.println("[AGENT] Applied & refreshed display.");
+    } else if (cmd == "step") {
+        stepVillagerMotion(village);
+        redraw(false);
+        Serial.println("[ANIM] Stepped villager motion.");
+    } else if (cmd == "motion on" || cmd == "motion off") {
+        village.motionEnabled = (cmd == "motion on");
+        storageSave(village);
+        Serial.printf("[ANIM] Live motion %s.\n", village.motionEnabled ? "ON" : "PAUSED");
     } else if (cmd == "refresh") {
         redraw(true);
         Serial.println("[EPD] Full refresh complete.");
@@ -391,6 +402,7 @@ void setup() {
     }
 
     lastSimTickMs = millis();
+    lastAnimTickMs = lastSimTickMs;
     redraw(true);
     printStateSummary(village);
     Serial.println("[MOSSGLEN] Ready! Type 'help' for USB serial commands.");
@@ -407,6 +419,13 @@ void loop() {
         if (ui.view == VIEW_DIORAMA) {
             redraw(false);
         }
+    }
+
+    // Live villager walk/work animation on diorama (~0.6s partial refresh every 8s)
+    if (village.motionEnabled && ui.view == VIEW_DIORAMA && (now - lastAnimTickMs >= ANIM_STEP_MS)) {
+        lastAnimTickMs = now;
+        stepVillagerMotion(village);
+        redraw(false);
     }
 
     // Debounced button & rotary dial handling (+ long-press EXIT)

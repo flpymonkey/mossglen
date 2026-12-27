@@ -81,6 +81,12 @@ struct VillagerState {
     uint8_t bondPts;  // friendship counter
     int16_t posX;
     int16_t posY;
+    int16_t targetX;
+    int16_t targetY;
+    int8_t facing;    // -1 left, +1 right
+    uint8_t animFrame;
+    uint8_t workTicks;
+    bool carrying;
     char thought[THOUGHT_LEN];
 };
 
@@ -103,6 +109,8 @@ struct VillageState {
     uint8_t weather;          // Weather enum
     uint8_t weatherHoursLeft;
     bool buzzerEnabled;
+    bool motionEnabled;
+    uint16_t sceneTick;
 
     int8_t activeLandmark;    // -1 when debating or all complete
     float landmarkProgress[NUM_LANDMARKS];
@@ -128,6 +136,7 @@ extern const LandmarkDef LANDMARK_DEFS[NUM_LANDMARKS];
 
 void initVillage(VillageState& state);
 void advanceHours(VillageState& state, uint32_t hours);
+void stepVillagerMotion(VillageState& state);
 bool castPatronVote(VillageState& state, uint8_t choiceIndex); // 0 = optionA, 1 = optionB
 bool patronOfferTea(VillageState& state, uint8_t villagerIdx);
 bool patronOfferPraise(VillageState& state, uint8_t villagerIdx);

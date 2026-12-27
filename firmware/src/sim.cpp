@@ -5,7 +5,7 @@
 namespace mossglen {
 
 constexpr uint32_t STATE_MAGIC   = 0x4D4F5353; // "MOSS"
-constexpr uint16_t STATE_VERSION = 1;
+constexpr uint16_t STATE_VERSION = 2;
 
 const VillagerDef VILLAGER_DEFS[NUM_VILLAGERS] = {
     {"BRAM", "Moss-Mason",      "Patient, Perfectionist", 5,  20, V_T04,  V_PIP, false, false, false, 68,  212},
@@ -149,24 +149,100 @@ static void pickVillagerThought(VillageState& state, int i) {
     }
 }
 
+static void pickNextWaypoint(const VillageState& state, int i, VillagerState& v) {
+    const VillagerDef& def = VILLAGER_DEFS[i];
+    if (v.activity == ACT_SLEEPING) {
+        v.targetX = 162 + (i - 2) * 10;
+        v.targetY = 200;
+        v.carrying = false;
+        return;
+    }
+
+    if (v.activity == ACT_BUILDING && state.activeLandmark >= 0) {
+        const LandmarkDef& lm = LANDMARK_DEFS[state.activeLandmark];
+        int16_t siteX = constrain(lm.x + (i - 2) * 14, 28, 372);
+        int16_t siteY = constrain(lm.y + ((i % 2 == 0) ? 14 : 20), 96, 240);
+        // Alternate between hauling from camp supply pile and working at build site
+        if (!v.carrying) {
+            v.targetX = siteX;
+            v.targetY = siteY;
+            v.carrying = true;
+        } else {
+            // Head back to camp supply / kettle area to fetch more timber/stone
+            v.targetX = constrain(162 + ((int)(nextRand() % 56) - 28), 32, 368);
+            v.targetY = constrain(196 + ((int)(nextRand() % 20) - 10), 152, 214);
+            v.carrying = false;
+        }
+        return;
+    }
+
+    // Resting / Tea / Festival: stroll along the terraces or visit the camp kettle
+    v.carrying = false;
+    if ((nextRand() % 3) == 0) {
+        // Visit the simmering camp kettle
+        v.targetX = constrain(190 + ((int)(nextRand() % 36) - 18), 32, 368);
+        v.targetY = constrain(200 + ((int)(nextRand() % 14) - 7), 154, 214);
+    } else {
+        v.targetX = constrain(def.restX + ((int)(nextRand() % 96) - 48), 26, 374);
+        v.targetY = constrain(def.restY + ((int)(nextRand() % 24) - 12), 152, 216);
+    }
+}
+
 static void positionVillagers(VillageState& state) {
     for (int i = 0; i < NUM_VILLAGERS; i++) {
         VillagerState& v = state.villagers[i];
         const VillagerDef& def = VILLAGER_DEFS[i];
-        if (v.activity == ACT_BUILDING && state.activeLandmark >= 0) {
-            const LandmarkDef& lm = LANDMARK_DEFS[state.activeLandmark];
-            int16_t offsetX = (i - 2) * 14;
-            int16_t offsetY = (i % 2 == 0) ? 14 : 20;
-            v.posX = constrain(lm.x + offsetX, 24, 376);
-            v.posY = constrain(lm.y + offsetY, 90, 242);
-        } else if (v.activity == ACT_SLEEPING) {
-            // Near the starter canvas tent
-            v.posX = 162 + (i - 2) * 10;
-            v.posY = 200;
-        } else {
+        if (v.posX == 0 && v.posY == 0) {
             v.posX = def.restX;
             v.posY = def.restY;
+            v.facing = (i % 2 == 0) ? 1 : -1;
         }
+        pickNextWaypoint(state, i, v);
+    }
+}
+
+void stepVillagerMotion(VillageState& state) {
+    state.sceneTick++;
+    for (int i = 0; i < NUM_VILLAGERS; i++) {
+        VillagerState& v = state.villagers[i];
+        v.animFrame ^= 1;
+
+        if (v.activity == ACT_SLEEPING) {
+            v.posX = 162 + (i - 2) * 10;
+            v.posY = 200;
+            v.carrying = false;
+            continue;
+        }
+
+        int16_t dx = v.targetX - v.posX;
+        int16_t dy = v.targetY - v.posY;
+
+        // Arrived at waypoint?
+        if (abs(dx) <= 6 && abs(dy) <= 4) {
+            // Pause for 2 ticks while hammering at the build site
+            if (v.activity == ACT_BUILDING && v.carrying && v.workTicks < 2) {
+                v.workTicks++;
+                continue;
+            }
+            v.workTicks = 0;
+            pickNextWaypoint(state, i, v);
+            dx = v.targetX - v.posX;
+            dy = v.targetY - v.posY;
+        }
+
+        // Step smoothly toward waypoint (~14px per e-paper partial update)
+        const int16_t stepX = 14;
+        const int16_t stepY = 6;
+        if (dx > stepX) { v.posX += stepX; v.facing = 1; }
+        else if (dx < -stepX) { v.posX -= stepX; v.facing = -1; }
+        else if (dx != 0) { v.posX = v.targetX; v.facing = (dx > 0) ? 1 : -1; }
+
+        if (dy > stepY) v.posY += stepY;
+        else if (dy < -stepY) v.posY -= stepY;
+        else v.posY = v.targetY;
+
+        v.posX = constrain(v.posX, 24, 376);
+        v.posY = constrain(v.posY, 96, 240);
     }
 }
 
@@ -178,6 +254,8 @@ void initVillage(VillageState& state) {
     state.weather = WEATHER_CLEAR;
     state.weatherHoursLeft = 8;
     state.buzzerEnabled = true;
+    state.motionEnabled = true;
+    state.sceneTick = 0;
     state.activeLandmark = -1;
 
     for (int i = 0; i < NUM_VILLAGERS; i++) {
