@@ -1,4 +1,5 @@
 #include "sim.h"
+#include "net_sync.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -337,6 +338,19 @@ static void stepOneHour(VillageState& state) {
     const bool hasLanterns = hasLandmark(state, 6);
     const bool hasPergola  = hasLandmark(state, 7);
 
+    // Aggregate mechanical bonuses from AI-invented custom landmarks
+    int aiMoodBoosts = 0, aiSpeedBoosts = 0, aiRainShields = 0, aiEnergyBoosts = 0, aiNightBoosts = 0;
+    for (int c = 0; c < MAX_CUSTOM_SPRITES; c++) {
+        if (!customSprites[c].active) continue;
+        switch (customSprites[c].buffType) {
+            case BUFF_MOOD_BOOST:  aiMoodBoosts++;   break;
+            case BUFF_BUILD_SPEED: aiSpeedBoosts++;  break;
+            case BUFF_RAIN_SHIELD: aiRainShields++;  break;
+            case BUFF_ENERGY_REST: aiEnergyBoosts++; break;
+            case BUFF_NIGHT_WORK:  aiNightBoosts++;  break;
+        }
+    }
+
     Weather w = static_cast<Weather>(state.weather);
     Season s = getSeason(state);
 
@@ -354,6 +368,8 @@ static void stepOneHour(VillageState& state) {
 
         // Passive compound mood effects
         if (hasPavilion) v.mood = min(100.0f, v.mood + 1.2f);
+        if (aiMoodBoosts > 0) v.mood = min(100.0f, v.mood + 0.8f * aiMoodBoosts);
+        if (aiEnergyBoosts > 0) v.energy = min(100.0f, v.energy + 1.5f * aiEnergyBoosts);
         if (hasChime && w == WEATHER_BREEZY) v.mood = min(100.0f, v.mood + 2.5f);
         if (hasAqueduct && (s == SEASON_SPRING || s == SEASON_SUMMER)) v.mood = min(100.0f, v.mood + 1.0f);
         if (w == WEATHER_RAIN && def.lovesRain) v.mood = min(100.0f, v.mood + 2.0f);
@@ -375,11 +391,11 @@ static void stepOneHour(VillageState& state) {
             float moodMult = 0.65f + (v.mood / 100.0f) * 0.60f; // 0.65x .. 1.25x
             float weatherMult = 1.0f;
             if (w == WEATHER_RAIN && !def.lovesRain && !hasMill) {
-                weatherMult = 0.65f;
+                weatherMult = (aiRainShields > 0) ? 0.85f : 0.65f;
             }
-            float buffMult = 1.0f;
+            float buffMult = 1.0f + (0.06f * aiSpeedBoosts);
             if (hasBridge) buffMult *= 1.10f;
-            if (hasLanterns && (hour >= 18 || hour < 6)) buffMult *= 1.12f;
+            if ((hasLanterns || aiNightBoosts > 0) && (hour >= 18 || hour < 6)) buffMult *= 1.12f;
 
             float work = 0.21f * affinity * moodMult * weatherMult * buffMult;
             state.landmarkProgress[state.activeLandmark] += work;

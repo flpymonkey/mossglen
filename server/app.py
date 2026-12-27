@@ -52,6 +52,9 @@ def api_sync() -> dict:
             {
                 "slot": b["slot"],
                 "name": b["name"],
+                "by": b.get("by", "AI"),
+                "buff": b.get("buff", "Cozy village perk"),
+                "buff_type": b.get("buff_type", "mood_boost"),
                 "x": b["x"],
                 "y": b["y"],
                 "b64": b["bitmap_b64"],
@@ -84,6 +87,7 @@ async def api_build_proposal(proposal_idx: int) -> dict:
         "by": prop["by"],
         "pitch": prop["pitch"],
         "buff": prop["buff"],
+        "buff_type": prop.get("buff_type", "mood_boost"),
         "x": sx,
         "y": sy,
         "model": art["model"],

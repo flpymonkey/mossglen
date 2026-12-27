@@ -19,6 +19,15 @@ constexpr const char* CUSTOM_META_PATH = "/custom_meta.json";
 
 CustomSpriteSlot customSprites[MAX_CUSTOM_SPRITES] = {};
 
+static uint8_t parseBuffType(const char* s) {
+    if (!s) return BUFF_MOOD_BOOST;
+    if (strcmp(s, "build_speed") == 0) return BUFF_BUILD_SPEED;
+    if (strcmp(s, "rain_shield") == 0) return BUFF_RAIN_SHIELD;
+    if (strcmp(s, "energy_rest") == 0) return BUFF_ENERGY_REST;
+    if (strcmp(s, "night_work") == 0) return BUFF_NIGHT_WORK;
+    return BUFF_MOOD_BOOST;
+}
+
 static void saveCustomSpritesMeta() {
     JsonDocument doc;
     JsonArray arr = doc.to<JsonArray>();
@@ -29,6 +38,9 @@ static void saveCustomSpritesMeta() {
         o["x"] = customSprites[i].x;
         o["y"] = customSprites[i].y;
         o["name"] = customSprites[i].name;
+        o["by"] = customSprites[i].by;
+        o["buff"] = customSprites[i].buff;
+        o["buff_type"] = customSprites[i].buffType;
     }
     File f = LittleFS.open(CUSTOM_META_PATH, "w");
     if (f) {
@@ -63,6 +75,9 @@ void loadCustomSprites() {
         customSprites[slot].x = o["x"] | 44;
         customSprites[slot].y = o["y"] | 178;
         strncpy(customSprites[slot].name, o["name"] | "AI Build", sizeof(customSprites[slot].name) - 1);
+        strncpy(customSprites[slot].by, o["by"] | "AI", sizeof(customSprites[slot].by) - 1);
+        strncpy(customSprites[slot].buff, o["buff"] | "Cozy perk", sizeof(customSprites[slot].buff) - 1);
+        customSprites[slot].buffType = o["buff_type"] | 0;
     }
 }
 
@@ -204,6 +219,11 @@ static bool applySyncJson(VillageState& village, const String& payload) {
                 customSprites[slot].y = sp["y"] | 178;
                 strncpy(customSprites[slot].name, sp["name"] | "AI Build", sizeof(customSprites[slot].name) - 1);
                 customSprites[slot].name[sizeof(customSprites[slot].name) - 1] = '\0';
+                strncpy(customSprites[slot].by, sp["by"] | "AI", sizeof(customSprites[slot].by) - 1);
+                customSprites[slot].by[sizeof(customSprites[slot].by) - 1] = '\0';
+                strncpy(customSprites[slot].buff, sp["buff"] | "Cozy perk", sizeof(customSprites[slot].buff) - 1);
+                customSprites[slot].buff[sizeof(customSprites[slot].buff) - 1] = '\0';
+                customSprites[slot].buffType = parseBuffType(sp["buff_type"] | "mood_boost");
 
                 char path[24];
                 snprintf(path, sizeof(path), "/custom_%d.bin", slot);

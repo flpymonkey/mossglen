@@ -605,7 +605,34 @@ static void drawProjectsView(DisplayType& d, const VillageState& state, const Ui
 
     d.setTextSize(2);
     d.setCursor(20, 34);
-    d.print("VILLAGE LANDMARKS");
+    if (ui.voteSelection == 1) {
+        d.print("AI-INVENTED LANDMARKS");
+        d.setTextSize(1);
+        d.drawFastHLine(20, 56, 360, GxEPD_BLACK);
+        int shown = 0;
+        for (int i = 0; i < MAX_CUSTOM_SPRITES; i++) {
+            const CustomSpriteSlot& sp = customSprites[i];
+            if (!sp.active) continue;
+            int16_t y = 68 + shown * 46;
+            d.drawRect(20, y, 360, 38, GxEPD_BLACK);
+            d.setCursor(28, y + 6);
+            d.printf("[%d] %s  (by %s)", i + 1, sp.name, sp.by);
+            d.setCursor(28, y + 22);
+            d.printf("Buff: %s", sp.buff);
+            shown++;
+        }
+        if (shown == 0) {
+            d.setCursor(24, 90);
+            d.print("No AI landmarks synced yet.");
+            d.setCursor(24, 108);
+            d.print("Build one on your GCP dashboard & Sync Now!");
+        }
+        d.setCursor(20, 276);
+        d.print("DIAL: Starter Landmarks   EXIT: Back");
+        return;
+    }
+
+    d.print("VILLAGE LANDMARKS (1/2)");
     d.setTextSize(1);
 
     for (int i = 0; i < NUM_LANDMARKS; i++) {
@@ -626,7 +653,7 @@ static void drawProjectsView(DisplayType& d, const VillageState& state, const Ui
     }
 
     d.setCursor(20, 276);
-    d.print("EXIT: Return to Outpost Drawer");
+    d.print("DIAL: AI Landmarks (Page 2)   EXIT: Back");
 }
 
 static void drawChronicleView(DisplayType& d, const VillageState& state, const UiState& ui) {

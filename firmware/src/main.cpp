@@ -198,6 +198,9 @@ static void handleInputAction(int btnIdx, bool isLongPress) {
                     ui.view = VIEW_MENU;
                     redraw(false);
                 }
+            } else if (btnIdx == 0 || btnIdx == 2) {
+                ui.voteSelection = (ui.voteSelection == 0) ? 1 : 0;
+                redraw(false);
             } else if (btnIdx == 4 || btnIdx == 1) {
                 ui.view = VIEW_MENU;
                 redraw(false);

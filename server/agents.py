@@ -18,6 +18,10 @@ class BuildingProposal(BaseModel):
     name: str = Field(..., description="Short cozy solarpunk building name (max 24 chars)")
     pitch: str = Field(..., description="One-sentence pitch in the villager's voice (max 52 chars)")
     buff: str = Field(..., description="Cozy village perk (max 32 chars)")
+    buff_type: Literal["mood_boost", "build_speed", "rain_shield", "energy_rest", "night_work"] = Field(
+        "mood_boost",
+        description="Mechanical village stat bonus category for this building",
+    )
 
 
 class VillagerDecision(BaseModel):
@@ -224,6 +228,7 @@ async def run_reflection_tick(
                     "name": dec.proposal.name[:24],
                     "pitch": dec.proposal.pitch[:52],
                     "buff": dec.proposal.buff[:32],
+                    "buff_type": dec.proposal.buff_type,
                 }
             )
             state["proposals"] = state["proposals"][-6:]
