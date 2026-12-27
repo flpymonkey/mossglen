@@ -2,6 +2,7 @@
 
 #include <GxEPD2_BW.h>
 #include "sim.h"
+#include "net_sync.h"
 
 namespace mossglen {
 
@@ -23,6 +24,7 @@ struct UiState {
     uint8_t chronicleScroll; // 0..MAX_CHRONICLE-1
     char toast[48];
     uint8_t partialRefreshCount;
+    LinkMode linkMode;
 };
 
 #if MOSSGLEN_EPD_SSD1683

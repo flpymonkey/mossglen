@@ -3,6 +3,7 @@
 #include "pins.h"
 #include "sim.h"
 #include "storage.h"
+#include "net_sync.h"
 #include "renderer.h"
 
 using namespace mossglen;
@@ -16,7 +17,8 @@ constexpr const char* EPD_DRIVER_NAME = "GxEPD2_420_SE0420NQ04 (UC8276C)";
 #endif
 
 VillageState village;
-UiState ui = {VIEW_DIORAMA, 0, 0, 0, 0, 0, "", 8}; // force full refresh on boot
+SyncConfig syncCfg;
+UiState ui = {VIEW_DIORAMA, 0, 0, 0, 0, 0, "", 8, LINK_OFFLINE}; // force full refresh on boot
 
 struct ButtonInput {
     const char* name;
@@ -52,6 +54,20 @@ static void setToast(const char* msg) {
 static void redraw(bool forceFull = false) {
     renderScreen(display, village, ui, forceFull);
     ui.toast[0] = '\0';
+}
+
+static void triggerAutoSync(bool redrawAfter) {
+    ui.linkMode = runAutoSync(village, syncCfg);
+    if (ui.linkMode == LINK_WIFI_PI || ui.linkMode == LINK_WIFI_CLOUD) {
+        storageSave(village);
+    }
+    char msg[48];
+    snprintf(msg, sizeof(msg), "Link: %s", getLinkModeName(ui.linkMode));
+    setToast(msg);
+    if (redrawAfter) {
+        ui.view = VIEW_DIORAMA;
+        redraw(true);
+    }
 }
 
 static void handleInputAction(int btnIdx, bool isLongPress) {
@@ -144,8 +160,7 @@ static void handleInputAction(int btnIdx, bool isLongPress) {
                     storageSave(village);
                     redraw(false);
                 } else if (ui.menuSelection == 5) {
-                    ui.view = VIEW_DIORAMA;
-                    redraw(true);
+                    triggerAutoSync(true);
                 }
             } else if (btnIdx == 4 || btnIdx == 3) {
                 ui.view = VIEW_DIORAMA;
@@ -223,14 +238,21 @@ static void handleSerialCommand(String cmd) {
         Serial.println("  agent <id> <act> <thought>     - inject Gemini agent state (0..4)");
         Serial.println("  chronicle <text>               - append Chronicle entry");
         Serial.println("  apply                          - save & redraw after agent sync");
+        Serial.println("  sync                           - run 3-tier auto-detect sync (USB-PI -> Wi-Fi -> Offline)");
+        Serial.println("  config                         - view / edit Wi-Fi & server URLs in LittleFS");
+        Serial.println("  config wifi <ssid> <pass>      - save Wi-Fi credentials");
+        Serial.println("  config pi <url>                - save local Raspberry Pi / Mac server URL");
+        Serial.println("  config cloud <url>             - save remote Cloud Run server URL");
+        Serial.println("  config clear                   - clear Wi-Fi & server URLs (Offline/USB only)");
         Serial.println("  step | motion on|off           - step or toggle live villager movement");
         Serial.println("  refresh                        - force full e-paper refresh");
         Serial.println("  reset                          - reset village back to Week 1 Day 1");
     } else if (cmd == "ping") {
         Serial.println("pong");
     } else if (cmd == "status" || cmd == "state") {
-        Serial.printf("Driver: %s | Flash: %uMB | PSRAM: %uKB\n",
+        Serial.printf("Driver: %s | Link: %s | Flash: %uMB | PSRAM: %uKB\n",
                       EPD_DRIVER_NAME,
+                      getLinkModeName(ui.linkMode),
                       (unsigned)(ESP.getFlashChipSize() / (1024 * 1024)),
                       (unsigned)(ESP.getPsramSize() / 1024));
         printStateSummary(village);
@@ -344,10 +366,54 @@ static void handleSerialCommand(String cmd) {
             addChronicle(village, text.c_str());
             Serial.printf("[AGENT] Chronicle: %s\n", text.c_str());
         }
+    } else if (cmd == "sync") {
+        triggerAutoSync(true);
+    } else if (cmd == "pi-ack") {
+        ui.linkMode = LINK_USB_PI;
+        Serial.println("[SYNC] USB-PI host acknowledged.");
+    } else if (cmd == "config") {
+        configPrint(syncCfg);
+    } else if (cmd == "config clear") {
+        configClear(syncCfg);
+        ui.linkMode = LINK_OFFLINE;
+        configPrint(syncCfg);
+    } else if (cmd.startsWith("config wifi ")) {
+        String rest = cmd.substring(12);
+        rest.trim();
+        int sp = rest.indexOf(' ');
+        if (sp > 0) {
+            String ssid = rest.substring(0, sp);
+            String pass = rest.substring(sp + 1);
+            ssid.trim();
+            pass.trim();
+            strncpy(syncCfg.wifiSsid, ssid.c_str(), sizeof(syncCfg.wifiSsid) - 1);
+            syncCfg.wifiSsid[sizeof(syncCfg.wifiSsid) - 1] = '\0';
+            strncpy(syncCfg.wifiPass, pass.c_str(), sizeof(syncCfg.wifiPass) - 1);
+            syncCfg.wifiPass[sizeof(syncCfg.wifiPass) - 1] = '\0';
+            configSave(syncCfg);
+            configPrint(syncCfg);
+        } else {
+            Serial.println("Usage: config wifi <ssid> <password>");
+        }
+    } else if (cmd.startsWith("config pi ")) {
+        String url = cmd.substring(10);
+        url.trim();
+        strncpy(syncCfg.piUrl, url.c_str(), sizeof(syncCfg.piUrl) - 1);
+        syncCfg.piUrl[sizeof(syncCfg.piUrl) - 1] = '\0';
+        configSave(syncCfg);
+        configPrint(syncCfg);
+    } else if (cmd.startsWith("config cloud ")) {
+        String url = cmd.substring(13);
+        url.trim();
+        strncpy(syncCfg.cloudUrl, url.c_str(), sizeof(syncCfg.cloudUrl) - 1);
+        syncCfg.cloudUrl[sizeof(syncCfg.cloudUrl) - 1] = '\0';
+        configSave(syncCfg);
+        configPrint(syncCfg);
     } else if (cmd == "apply") {
         storageSave(village);
+        ui.linkMode = LINK_USB_PI;
         ui.view = VIEW_DIORAMA;
-        setToast("Gemini villager minds synced!");
+        setToast("Synced via USB-PI!");
         redraw(true);
         Serial.println("[AGENT] Applied & refreshed display.");
     } else if (cmd == "step") {
@@ -393,6 +459,7 @@ void setup() {
     display.setRotation(0);
 
     storageInit();
+    configLoad(syncCfg);
     if (!storageLoad(village)) {
         Serial.println("[STORAGE] Starting new Mossglen village (Week 1, Day 1).");
         initVillage(village);
@@ -401,6 +468,7 @@ void setup() {
         Serial.println("[STORAGE] Loaded saved Mossglen village from LittleFS.");
     }
 
+    triggerAutoSync(false);
     lastSimTickMs = millis();
     lastAnimTickMs = lastSimTickMs;
     redraw(true);

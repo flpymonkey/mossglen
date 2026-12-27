@@ -513,9 +513,12 @@ static void drawMenuView(DisplayType& d, const VillageState& state, const UiStat
 
     d.setTextColor(GxEPD_BLACK);
     d.setTextSize(2);
-    d.setCursor(24, 36);
+    d.setCursor(24, 34);
     d.print("OUTPOST DRAWER");
-    d.drawFastHLine(24, 58, 352, GxEPD_BLACK);
+    d.setTextSize(1);
+    d.setCursor(248, 41);
+    d.printf("LINK: %s", getLinkModeName(ui.linkMode));
+    d.drawFastHLine(24, 56, 352, GxEPD_BLACK);
 
     const char* items[6] = {
         state.debate.active ? "Projects & CAST VOTE !" : "Projects & Landmarks",
@@ -523,7 +526,7 @@ static void drawMenuView(DisplayType& d, const VillageState& state, const UiStat
         "Villager Roster",
         (state.totalHours >= state.chimeReadyHour) ? "Ring Wind-Chime (Ready)" : "Ring Wind-Chime (Cooldown)",
         state.motionEnabled ? "Live Motion: ON (8s steps)" : "Live Motion: PAUSED",
-        "Force Full E-Paper Refresh",
+        "Sync Now (Auto-Detect Link)",
     };
 
     d.setTextSize(1);
