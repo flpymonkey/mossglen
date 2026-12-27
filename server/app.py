@@ -1,0 +1,138 @@
+"""Local FastAPI server for Mossglen Gemini villager micro-agents."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Optional
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
+
+from agents import run_reflection_tick
+from state import load_state
+
+load_dotenv(Path(__file__).parent / ".env")
+
+app = FastAPI(title="Mossglen Gemini Villager Agent Server")
+
+
+class ReflectRequest(BaseModel):
+    anchor: str = "Afternoon Check-In"
+    weather: Optional[str] = None
+    patron_note: Optional[str] = None
+    ask_proposals: bool = False
+
+
+@app.get("/api/sync")
+def api_sync() -> dict:
+    """Compact JSON bundle fetched by the CrowPanel ESP32-S3 (Wi-Fi or USB bridge)."""
+    st = load_state()
+    return {
+        "anchor_count": st["anchor_count"],
+        "last_anchor": st["last_anchor"],
+        "weather": st["weather"],
+        "season": st["season"],
+        "villagers": [
+            {
+                "id": v["id"],
+                "name": v["name"],
+                "activity": v["activity"],
+                "thought": v["thought"],
+            }
+            for v in st["villagers"]
+        ],
+        "latest_chronicle": st["chronicle"][-1] if st["chronicle"] else "",
+        "proposals": st["proposals"][-2:],
+    }
+
+
+@app.get("/api/state")
+def api_state() -> dict:
+    return load_state()
+
+
+@app.post("/api/reflect")
+async def api_reflect(req: ReflectRequest) -> dict:
+    try:
+        return await run_reflection_tick(
+            anchor=req.anchor,
+            weather=req.weather,
+            patron_note=req.patron_note,
+            ask_proposals=req.ask_proposals,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.get("/", response_class=HTMLResponse)
+def dashboard() -> str:
+    st = load_state()
+    has_key = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+    cards = ""
+    for v in st["villagers"]:
+        mems = "".join(f"<li>{m}</li>" for m in v["memories"][-4:])
+        rels = " · ".join(f"{k}: {val:+d}" for k, val in v["relationships"].items())
+        cards += f"""
+        <div class="card">
+          <h3>{v['name']} <small>({v['role']} — {v['activity']})</small></h3>
+          <p class="thought">"{v['thought']}"</p>
+          <p class="rels">{rels}</p>
+          <ul>{mems}</ul>
+        </div>"""
+    chron = "".join(f"<li>{c}</li>" for c in reversed(st["chronicle"][-8:]))
+    props = "".join(
+        f"<li><strong>{p['name']}</strong> (by {p['by']}): \"{p['pitch']}\" — <em>{p['buff']}</em></li>"
+        for p in reversed(st["proposals"])
+    ) or "<li>No AI-invented proposals yet — run a reflection with proposals enabled!</li>"
+
+    return f"""<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Mossglen Local Gemini Agents</title>
+  <style>
+    body {{ font-family: ui-monospace, Menlo, monospace; max-width: 920px; margin: 24px auto; padding: 0 16px; background: #f6f6f2; color: #111; }}
+    .bar {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #111; padding-bottom: 10px; }}
+    .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 16px; }}
+    .card {{ background: #fff; border: 2px solid #111; padding: 12px; }}
+    .thought {{ font-weight: bold; background: #111; color: #fff; padding: 6px 8px; }}
+    .rels {{ font-size: 12px; color: #444; }}
+    .controls {{ margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap; }}
+    input, button {{ font-family: inherit; padding: 8px 12px; border: 2px solid #111; background: #fff; cursor: pointer; }}
+    button.primary {{ background: #111; color: #fff; }}
+    .warn {{ background: #ffe9c7; border: 2px solid #111; padding: 10px; margin-top: 12px; }}
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <h2>MOSSGLEN // 5 GEMINI MICRO-AGENTS</h2>
+    <div>Anchor #{st['anchor_count']} ({st['last_anchor']}) · {st['season']} · {st['weather']}</div>
+  </div>
+  {'' if has_key else '<div class="warn"><strong>GEMINI_API_KEY not set:</strong> Copy <code>server/.env.example</code> to <code>server/.env</code> and add your key, then restart uvicorn.</div>'}
+  <div class="controls">
+    <input id="note" placeholder="Optional Patron Note (e.g. Left warm scones by the tent!)" size="46" />
+    <button class="primary" onclick="reflect(false)">Wake All 5 Agents</button>
+    <button onclick="reflect(true)">Wake + Invent Buildings</button>
+  </div>
+  <div class="grid">{cards}</div>
+  <h3>AI-Invented Building Proposals</h3>
+  <ul>{props}</ul>
+  <h3>Outpost Chronicle</h3>
+  <ul>{chron}</ul>
+  <script>
+    async function reflect(askProposals) {{
+      const note = document.getElementById('note').value;
+      const res = await fetch('/api/reflect', {{
+        method: 'POST',
+        headers: {{'Content-Type': 'application/json'}},
+        body: JSON.stringify({{ anchor: 'Patron Check-In', patron_note: note || null, ask_proposals: askProposals }})
+      }});
+      if (!res.ok) {{ alert(await res.text()); return; }}
+      location.reload();
+    }}
+  </script>
+</body>
+</html>"""

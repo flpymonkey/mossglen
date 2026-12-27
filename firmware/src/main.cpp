@@ -218,6 +218,9 @@ static void handleSerialCommand(String cmd) {
         Serial.println("  weather clear|cloudy|rain|breezy");
         Serial.println("  tea | praise | chime           - trigger Patron actions");
         Serial.println("  view diorama|menu|projects|chronicle|roster");
+        Serial.println("  agent <id> <act> <thought>     - inject Gemini agent state (0..4)");
+        Serial.println("  chronicle <text>               - append Chronicle entry");
+        Serial.println("  apply                          - save & redraw after agent sync");
         Serial.println("  refresh                        - force full e-paper refresh");
         Serial.println("  reset                          - reset village back to Week 1 Day 1");
     } else if (cmd == "ping") {
@@ -310,6 +313,40 @@ static void handleSerialCommand(String cmd) {
         else if (v == "roster") ui.view = VIEW_ROSTER;
         else { Serial.println("Views: diorama|menu|projects|chronicle|roster"); return; }
         redraw(false);
+    } else if (cmd.startsWith("agent ")) {
+        // Format: agent <id 0..4> <building|resting|tea|sleeping> <thought...>
+        int sp1 = cmd.indexOf(' ', 6);
+        int sp2 = (sp1 > 0) ? cmd.indexOf(' ', sp1 + 1) : -1;
+        if (sp1 > 0 && sp2 > sp1) {
+            int id = cmd.substring(6, sp1).toInt();
+            String actStr = cmd.substring(sp1 + 1, sp2);
+            String thought = cmd.substring(sp2 + 1);
+            actStr.toLowerCase();
+            thought.trim();
+            if (id >= 0 && id < NUM_VILLAGERS) {
+                if (actStr == "building") village.villagers[id].activity = ACT_BUILDING;
+                else if (actStr == "tea") village.villagers[id].activity = ACT_TEA;
+                else if (actStr == "sleeping") village.villagers[id].activity = ACT_SLEEPING;
+                else village.villagers[id].activity = ACT_RESTING;
+                strncpy(village.villagers[id].thought, thought.c_str(), THOUGHT_LEN - 1);
+                village.villagers[id].thought[THOUGHT_LEN - 1] = '\0';
+                Serial.printf("[AGENT] Updated %s (%s): %s\n",
+                              VILLAGER_DEFS[id].name, actStr.c_str(), village.villagers[id].thought);
+            }
+        }
+    } else if (cmd.startsWith("chronicle ")) {
+        String text = cmd.substring(10);
+        text.trim();
+        if (!text.isEmpty()) {
+            addChronicle(village, text.c_str());
+            Serial.printf("[AGENT] Chronicle: %s\n", text.c_str());
+        }
+    } else if (cmd == "apply") {
+        storageSave(village);
+        ui.view = VIEW_DIORAMA;
+        setToast("Gemini villager minds synced!");
+        redraw(true);
+        Serial.println("[AGENT] Applied & refreshed display.");
     } else if (cmd == "refresh") {
         redraw(true);
         Serial.println("[EPD] Full refresh complete.");
