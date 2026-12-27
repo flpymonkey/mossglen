@@ -27,11 +27,11 @@ sudo systemctl enable mossglen.service
 sudo systemctl restart mossglen.service
 
 echo "[3/4] Installing 3x/day villager reflection cron (08:00, 14:00, 20:00)..."
-CRON_LINES=$(cat <<'EOF'
+CRON_LINES=$(cat <<EOF
 # Mossglen scheduled Gemini villager reflections
-0 8 * * *  curl -s -X POST http://127.0.0.1:8080/api/reflect -H "Content-Type: application/json" -d '{"anchor":"Morning Coffee"}' >/dev/null 2>&1
-0 14 * * * curl -s -X POST http://127.0.0.1:8080/api/reflect -H "Content-Type: application/json" -d '{"anchor":"Afternoon Check-In"}' >/dev/null 2>&1
-0 20 * * * curl -s -X POST http://127.0.0.1:8080/api/reflect -H "Content-Type: application/json" -d '{"anchor":"Evening Fireside","ask_proposals":true}' >/dev/null 2>&1
+0 8 * * *  bash -c 'set -a; source $SERVER_DIR/.env; set +a; curl -s -X POST http://127.0.0.1:8080/api/reflect -H "Content-Type: application/json" -H "X-Mossglen-Token: \$MOSSGLEN_API_TOKEN" -d "{\"anchor\":\"Morning Coffee\"}"' >/dev/null 2>&1
+0 14 * * * bash -c 'set -a; source $SERVER_DIR/.env; set +a; curl -s -X POST http://127.0.0.1:8080/api/reflect -H "Content-Type: application/json" -H "X-Mossglen-Token: \$MOSSGLEN_API_TOKEN" -d "{\"anchor\":\"Afternoon Check-In\"}"' >/dev/null 2>&1
+0 20 * * * bash -c 'set -a; source $SERVER_DIR/.env; set +a; curl -s -X POST http://127.0.0.1:8080/api/reflect -H "Content-Type: application/json" -H "X-Mossglen-Token: \$MOSSGLEN_API_TOKEN" -d "{\"anchor\":\"Evening Fireside\",\"ask_proposals\":true}"' >/dev/null 2>&1
 EOF
 )
 (crontab -l 2>/dev/null | grep -v "127.0.0.1:8080/api/reflect" | grep -v "Mossglen scheduled" || true; echo "$CRON_LINES") | crontab -

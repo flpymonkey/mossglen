@@ -6,11 +6,12 @@ import base64
 from datetime import datetime
 import os
 from pathlib import Path
+import secrets
 from typing import Optional
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 
@@ -22,6 +23,14 @@ from weather import fetch_local_weather
 load_dotenv(Path(__file__).parent / ".env")
 
 app = FastAPI(title="Mossglen Gemini Villager Agent Server")
+
+
+def require_api_token(x_mossglen_token: Optional[str] = Header(default=None)) -> None:
+    expected = os.environ.get("MOSSGLEN_API_TOKEN", "").strip()
+    if not expected:
+        return  # Local dev mode without token configured
+    if not x_mossglen_token or not secrets.compare_digest(x_mossglen_token, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing X-Mossglen-Token header")
 
 
 class ReflectRequest(BaseModel):
@@ -74,7 +83,7 @@ def api_sync() -> dict:
     }
 
 
-@app.post("/api/build-proposal/{proposal_idx}")
+@app.post("/api/build-proposal/{proposal_idx}", dependencies=[Depends(require_api_token)])
 async def api_build_proposal(proposal_idx: int) -> dict:
     """Approve an AI-invented proposal and generate its 64x64 1-bit sprite via Gemini Flash-Lite."""
     st = load_state()
@@ -130,7 +139,7 @@ def api_state() -> dict:
     return load_state()
 
 
-@app.post("/api/reflect")
+@app.post("/api/reflect", dependencies=[Depends(require_api_token)])
 async def api_reflect(req: ReflectRequest) -> dict:
     try:
         return await run_reflection_tick(
@@ -198,7 +207,8 @@ def dashboard() -> str:
   </div>
   {'' if has_key else '<div class="warn"><strong>GEMINI_API_KEY not set:</strong> Copy <code>server/.env.example</code> to <code>server/.env</code> and add your key, then restart uvicorn.</div>'}
   <div class="controls">
-    <input id="note" placeholder="Optional Patron Note (e.g. Left warm scones by the tent!)" size="46" />
+    <input id="token" type="password" placeholder="Admin Token (saved in browser)" size="24" />
+    <input id="note" placeholder="Optional Patron Note (e.g. Left warm scones by the tent!)" size="42" />
     <button class="primary" onclick="reflect(false)">Wake All 5 Agents</button>
     <button onclick="reflect(true)">Wake + Invent Buildings</button>
   </div>
@@ -210,18 +220,29 @@ def dashboard() -> str:
   <h3>Outpost Chronicle</h3>
   <ul>{chron}</ul>
   <script>
+    const tokEl = document.getElementById('token');
+    tokEl.value = localStorage.getItem('mossglen_token') || '';
+    tokEl.addEventListener('change', () => localStorage.setItem('mossglen_token', tokEl.value.trim()));
+    function authHeaders(extra = {{}}) {{
+      const t = tokEl.value.trim();
+      if (t) localStorage.setItem('mossglen_token', t);
+      return t ? {{ ...extra, 'X-Mossglen-Token': t }} : extra;
+    }}
     async function reflect(askProposals) {{
       const note = document.getElementById('note').value;
       const res = await fetch('/api/reflect', {{
         method: 'POST',
-        headers: {{'Content-Type': 'application/json'}},
+        headers: authHeaders({{'Content-Type': 'application/json'}}),
         body: JSON.stringify({{ anchor: 'Patron Check-In', patron_note: note || null, ask_proposals: askProposals }})
       }});
       if (!res.ok) {{ alert(await res.text()); return; }}
       location.reload();
     }}
     async function buildProp(idx) {{
-      const res = await fetch('/api/build-proposal/' + idx, {{ method: 'POST' }});
+      const res = await fetch('/api/build-proposal/' + idx, {{
+        method: 'POST',
+        headers: authHeaders()
+      }});
       if (!res.ok) {{ alert(await res.text()); return; }}
       location.reload();
     }}
