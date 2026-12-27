@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mossglen — 4.2" E-Paper Desk Village Emulator</title>
+  <meta name="description" content="Interactive browser emulator for Mossglen, a Playdate-inspired 1-bit solarpunk desk village running the real ESP32-S3 C++ firmware on an emulated Elecrow CrowPanel 4.2-inch E-Paper HMI." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231a1b18'/%3E%3Cpath d='M16 6L6 24h20L16 6zm0 8l4 7h-8l4-7z' fill='%23e6e3d6'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=IBM+Plex+Mono:wght@400;500;600&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div class="desk-surface">
+    <header class="page-header">
+      <div class="title-group">
+        <h1>Mossglen</h1>
+        <p class="subtitle">1-bit solarpunk desk village &middot; CrowPanel 4.2&Prime; ESP32-S3 C++ firmware in WebAssembly</p>
+      </div>
+      <div class="header-actions">
+        <button id="btn-sound" class="pill-btn" type="button" aria-pressed="true" title="Toggle piezo buzzer sound">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="sound-label">Piezo On</span>
+        </button>
+        <button id="btn-console-toggle" class="pill-btn" type="button" aria-expanded="false" aria-controls="serial-drawer">
+          Serial Console
+        </button>
+        <a class="pill-btn link-btn" href="https://github.com/flpymonkey/mossglen" target="_blank" rel="noopener noreferrer">
+          GitHub &#8599;
+        </a>
+      </div>
+    </header>
+
+    <main class="stage">
+      <!-- Physical Elecrow CrowPanel 4.2" ESP32-S3 E-Paper HMI -->
+      <div class="device-assembly" role="region" aria-label="Elecrow CrowPanel 4.2-inch E-Paper Device Emulator">
+        <div class="crowpanel-chassis">
+          <!-- Left / Main Face: Bezel + Recessed 400x300 E-Paper Display -->
+          <div class="chassis-face">
+            <div class="bezel-top">
+              <div class="led-group">
+                <span class="pwr-led" id="pwr-led" title="ESP32-S3 Power"></span>
+                <span class="silkscreen">ESP32-S3</span>
+              </div>
+              <span class="silkscreen epd-badge" id="refresh-status">UC8276C &middot; 400&times;300</span>
+            </div>
+
+            <div class="epd-recess">
+              <div class="epd-screen-frame" id="epd-screen-frame">
+                <canvas id="epd-canvas" width="400" height="300" aria-label="Mossglen 400x300 1-bit E-Paper Display"></canvas>
+                <div class="epd-paper-grain" aria-hidden="true"></div>
+                <div class="epd-flash-overlay" id="epd-flash-overlay" aria-hidden="true"></div>
+                <div class="boot-overlay" id="boot-overlay">
+                  <span>Booting Mossglen firmware&hellip;</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="bezel-bottom">
+              <span class="silkscreen brand-mark">MOSSGLEN</span>
+              <span class="silkscreen model-mark">CROWPANEL 4.2&Prime; E-PAPER HMI</span>
+            </div>
+          </div>
+
+          <!-- Right Physical Hardware Edge: 3-Way Rotary Switch + MENU + EXIT -->
+          <div class="chassis-controls" aria-label="Physical Hardware Buttons">
+            <div class="control-block">
+              <span class="hw-label">ROTARY</span>
+              <div class="rotary-housing" id="rotary-wheel" title="Scroll wheel or click Up / Click / Down">
+                <button id="hw-up" class="rotary-btn rotary-up" type="button" aria-label="Rotary Up (Previous)">
+                  <span class="arrow">&#9650;</span>
+                </button>
+                <button id="hw-conf" class="rotary-btn rotary-click" type="button" aria-label="Rotary Click (Confirm)">
+                  <span class="click-dot"></span>
+                  <span class="click-text">CLK</span>
+                </button>
+                <button id="hw-down" class="rotary-btn rotary-down" type="button" aria-label="Rotary Down (Next)">
+                  <span class="arrow">&#9660;</span>
+                </button>
+              </div>
+              <span class="hw-pin">IO6/5/4</span>
+            </div>
+
+            <div class="control-divider" aria-hidden="true"></div>
+
+            <div class="control-block">
+              <span class="hw-label">MENU</span>
+              <button id="hw-menu" class="tactile-btn" type="button" aria-label="Menu Button">
+                <span class="tactile-cap">M</span>
+              </button>
+              <span class="hw-pin">IO2</span>
+            </div>
+
+            <div class="control-block">
+              <span class="hw-label">EXIT</span>
+              <button id="hw-exit" class="tactile-btn exit-btn" type="button" aria-label="Exit Button (Hold for Full Refresh)" title="Click: Back · Hold: Full E-Paper Refresh">
+                <span class="tactile-cap">X</span>
+                <span class="hold-ring" id="exit-hold-ring" aria-hidden="true"></span>
+              </button>
+              <span class="hw-pin">HOLD:REF</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Demo Fast-Forward & Environment Controls -->
+      <section class="demo-bar" aria-label="Demo Time Warp and Weather Controls">
+        <div class="demo-group">
+          <span class="demo-label">Time Warp</span>
+          <div class="btn-row">
+            <button id="warp-1h" class="chip-btn" type="button">+1h</button>
+            <button id="warp-6h" class="chip-btn" type="button">+6h</button>
+            <button id="warp-1d" class="chip-btn" type="button">+1 Day</button>
+            <button id="warp-3d" class="chip-btn" type="button">+3 Days</button>
+          </div>
+        </div>
+
+        <div class="demo-sep" aria-hidden="true"></div>
+
+        <div class="demo-group">
+          <span class="demo-label">Weather</span>
+          <div class="btn-row">
+            <button id="wx-clear" class="chip-btn" type="button" data-weather="clear">Clear</button>
+            <button id="wx-cloudy" class="chip-btn" type="button" data-weather="cloudy">Cloudy</button>
+            <button id="wx-rain" class="chip-btn" type="button" data-weather="rain">Rain</button>
+            <button id="wx-breezy" class="chip-btn" type="button" data-weather="breezy">Breezy</button>
+          </div>
+        </div>
+
+        <div class="demo-sep" aria-hidden="true"></div>
+
+        <div class="demo-group">
+          <span class="demo-label">Display</span>
+          <div class="btn-row">
+            <button id="btn-step" class="chip-btn" type="button" title="Step villager walk animation">Step Anim</button>
+            <button id="btn-refresh" class="chip-btn" type="button" title="Force full e-paper flash refresh">Full Refresh</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Compact Keyboard Shortcut Guide -->
+      <p class="kbd-hint">
+        <kbd>&uarr;</kbd><kbd>&darr;</kbd> Rotary Dial &middot;
+        <kbd>Enter</kbd> Click &middot;
+        <kbd>M</kbd> Menu &middot;
+        <kbd>Esc</kbd> Back (hold to refresh) &middot;
+        Progress auto-saves in your browser
+      </p>
+
+      <!-- Collapsible USB Serial Console (115200 baud) -->
+      <section class="serial-drawer" id="serial-drawer" hidden aria-label="Emulated USB Serial Console">
+        <div class="serial-header">
+          <span class="serial-title">USB Serial Console &middot; 115200 baud</span>
+          <div class="serial-quick">
+            <button class="serial-mini-btn" type="button" data-cmd="status">status</button>
+            <button class="serial-mini-btn" type="button" data-cmd="help">help</button>
+            <button class="serial-mini-btn" type="button" data-cmd="tea">tea</button>
+            <button class="serial-mini-btn" type="button" data-cmd="chime">chime</button>
+            <button class="serial-mini-btn" type="button" id="btn-clear-serial">clear</button>
+          </div>
+        </div>
+        <pre class="serial-output" id="serial-output" aria-live="polite"></pre>
+        <form class="serial-form" id="serial-form">
+          <span class="serial-prompt" aria-hidden="true">&gt;</span>
+          <input
+            id="serial-input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Type firmware command (e.g. jump 12h, vote 1, weather rain, status, help)..."
+          />
+          <button type="submit" class="serial-send-btn">Send</button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <script src="/wasm/mossglen.js"></script>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
