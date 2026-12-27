@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from agents import run_reflection_tick
 from sprites import CUSTOM_SLOTS, generate_building_sprite
 from state import load_state, save_state
+from weather import fetch_local_weather
 
 load_dotenv(Path(__file__).parent / ".env")
 
@@ -36,12 +37,15 @@ def api_sync() -> dict:
     st = load_state()
     tz_name = os.environ.get("MOSSGLEN_TZ", "America/Chicago")
     now_local = datetime.now(ZoneInfo(tz_name))
+    live_w = fetch_local_weather()
     return {
         "anchor_count": st["anchor_count"],
         "last_anchor": st["last_anchor"],
         "local_hour": now_local.hour,
         "local_minute": now_local.minute,
-        "weather": st["weather"],
+        "weather": live_w["weather"],
+        "weather_city": live_w["city"],
+        "temp_f": live_w["temp_f"],
         "season": st["season"],
         "villagers": [
             {
@@ -142,6 +146,8 @@ async def api_reflect(req: ReflectRequest) -> dict:
 @app.get("/", response_class=HTMLResponse)
 def dashboard() -> str:
     st = load_state()
+    live_w = fetch_local_weather()
+    temp_str = f"{live_w['temp_f']}°F · " if live_w.get("temp_f") is not None else ""
     has_key = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
     cards = ""
     for v in st["villagers"]:
@@ -188,7 +194,7 @@ def dashboard() -> str:
 <body>
   <div class="bar">
     <h2>MOSSGLEN // 5 GEMINI MICRO-AGENTS</h2>
-    <div>Anchor #{st['anchor_count']} ({st['last_anchor']}) · {st['season']} · {st['weather']}</div>
+    <div>Anchor #{st['anchor_count']} ({st['last_anchor']}) · {live_w['city']} ({temp_str}{live_w['weather']})</div>
   </div>
   {'' if has_key else '<div class="warn"><strong>GEMINI_API_KEY not set:</strong> Copy <code>server/.env.example</code> to <code>server/.env</code> and add your key, then restart uvicorn.</div>'}
   <div class="controls">

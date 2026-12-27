@@ -189,6 +189,13 @@ static bool applySyncJson(VillageState& village, const String& payload) {
         }
     }
 
+    // Sync real local weather from server (Open-Meteo)
+    const char* wStr = doc["weather"] | "";
+    if (strcmp(wStr, "RAIN") == 0) setWeatherOverride(village, WEATHER_RAIN);
+    else if (strcmp(wStr, "CLOUDY") == 0) setWeatherOverride(village, WEATHER_CLOUDY);
+    else if (strcmp(wStr, "BREEZY") == 0) setWeatherOverride(village, WEATHER_BREEZY);
+    else if (strcmp(wStr, "CLEAR") == 0) setWeatherOverride(village, WEATHER_CLEAR);
+
     JsonArray villagers = doc["villagers"].as<JsonArray>();
     if (villagers.isNull()) return false;
 

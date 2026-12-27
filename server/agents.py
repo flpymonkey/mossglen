@@ -12,6 +12,7 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 from state import VILLAGER_PERSONALITIES, load_state, save_state
+from weather import fetch_local_weather
 
 
 class BuildingProposal(BaseModel):
@@ -155,6 +156,9 @@ async def run_reflection_tick(
     state = load_state()
     if weather:
         state["weather"] = weather.upper()
+    else:
+        live_w = fetch_local_weather()
+        state["weather"] = live_w["weather"]
     if patron_note is not None:
         state["patron_note"] = patron_note.strip()
 
