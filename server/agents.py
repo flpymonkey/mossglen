@@ -180,7 +180,7 @@ async def run_reflection_tick(
             raise RuntimeError(
                 "GEMINI_API_KEY is not set. Add it to server/.env or set LLM_PROVIDER=ollama."
             )
-        model_used = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash-lite")
+        model_used = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
         client = genai.Client(api_key=api_key)
         tasks = [
             _run_one_gemini(
