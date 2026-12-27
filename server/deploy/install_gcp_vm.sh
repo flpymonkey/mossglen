@@ -34,7 +34,7 @@ CRON_LINES=$(cat <<'EOF'
 0 20 * * * curl -s -X POST http://127.0.0.1:8080/api/reflect -H "Content-Type: application/json" -d '{"anchor":"Evening Fireside","ask_proposals":true}' >/dev/null 2>&1
 EOF
 )
-(crontab -l 2>/dev/null | grep -v "127.0.0.1:8080/api/reflect" | grep -v "Mossglen scheduled"; echo "$CRON_LINES") | crontab -
+(crontab -l 2>/dev/null | grep -v "127.0.0.1:8080/api/reflect" | grep -v "Mossglen scheduled" || true; echo "$CRON_LINES") | crontab -
 
 echo "[4/4] Checking service status..."
 sudo systemctl status mossglen.service --no-pager -l || true
