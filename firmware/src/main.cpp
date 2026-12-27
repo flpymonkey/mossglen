@@ -136,14 +136,15 @@ void setup() {
     }
 
     // CRITICAL: Power on the e-paper rail before SPI init
+    pinMode(PIN_EPD_BUSY, INPUT);
     pinMode(PIN_EPD_PWR, OUTPUT);
     digitalWrite(PIN_EPD_PWR, HIGH);
-    delay(30);
-    Serial.println("[MOSSGLEN] GPIO7 display power rail enabled (HIGH).");
+    delay(50);
+    Serial.printf("[MOSSGLEN] GPIO7 display power rail enabled (HIGH). BUSY(IO48)=%d\n", digitalRead(PIN_EPD_BUSY));
 
     // Initialize custom SPI bus for CrowPanel 4.2"
     SPI.begin(PIN_EPD_CLK, -1, PIN_EPD_MOSI, PIN_EPD_CS);
-    display.init(115200, true, 2, false);
+    display.init(115200, true, 50, false);
     display.setRotation(0);
 
     Serial.println("[MOSSGLEN] Drawing initial 400x300 smoke-test frame...");
