@@ -14,6 +14,7 @@ enum UiView : uint8_t {
     VIEW_CHRONICLE = 4,
     VIEW_ROSTER = 5,
     VIEW_WIFI_SETUP = 6,
+    VIEW_CONFIRM_RESET = 7,
 };
 
 struct UiState {

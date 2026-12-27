@@ -134,10 +134,10 @@ static void handleInputAction(int btnIdx, bool isLongPress) {
 
         case VIEW_MENU:
             if (btnIdx == 0) {
-                ui.menuSelection = (ui.menuSelection + 6) % 7;
+                ui.menuSelection = (ui.menuSelection + 7) % 8;
                 redraw(false);
             } else if (btnIdx == 2) {
-                ui.menuSelection = (ui.menuSelection + 1) % 7;
+                ui.menuSelection = (ui.menuSelection + 1) % 8;
                 redraw(false);
             } else if (btnIdx == 1) {
                 if (ui.menuSelection == 0) {
@@ -169,9 +169,36 @@ static void handleInputAction(int btnIdx, bool isLongPress) {
                     ui.view = VIEW_WIFI_SETUP;
                     redraw(true);
                     startWifiPortal(syncCfg);
+                } else if (ui.menuSelection == 7) {
+                    ui.view = VIEW_CONFIRM_RESET;
+                    ui.voteSelection = 0; // default to Cancel
+                    redraw(false);
                 }
             } else if (btnIdx == 4 || btnIdx == 3) {
                 ui.view = VIEW_DIORAMA;
+                redraw(false);
+            }
+            break;
+
+        case VIEW_CONFIRM_RESET:
+            if (btnIdx == 0 || btnIdx == 2) {
+                ui.voteSelection = (ui.voteSelection == 0) ? 1 : 0;
+                redraw(false);
+            } else if (btnIdx == 1) {
+                if (ui.voteSelection == 1) {
+                    storageReset();
+                    clearCustomSprites();
+                    initVillage(village);
+                    storageSave(village);
+                    ui.view = VIEW_DIORAMA;
+                    setToast("Fresh Mossglen village started!");
+                    redraw(true);
+                } else {
+                    ui.view = VIEW_MENU;
+                    redraw(false);
+                }
+            } else if (btnIdx == 4 || btnIdx == 3) {
+                ui.view = VIEW_MENU;
                 redraw(false);
             }
             break;
@@ -449,6 +476,7 @@ static void handleSerialCommand(String cmd) {
         Serial.println("[EPD] Full refresh complete.");
     } else if (cmd == "reset") {
         storageReset();
+        clearCustomSprites();
         initVillage(village);
         storageSave(village);
         ui.view = VIEW_DIORAMA;

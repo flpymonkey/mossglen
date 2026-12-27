@@ -82,6 +82,16 @@ void loadCustomSprites() {
     }
 }
 
+void clearCustomSprites() {
+    memset(customSprites, 0, sizeof(customSprites));
+    if (LittleFS.exists(CUSTOM_META_PATH)) LittleFS.remove(CUSTOM_META_PATH);
+    for (int i = 0; i < MAX_CUSTOM_SPRITES; i++) {
+        char path[24];
+        snprintf(path, sizeof(path), "/custom_%d.bin", i);
+        if (LittleFS.exists(path)) LittleFS.remove(path);
+    }
+}
+
 const char* getLinkModeName(LinkMode m) {
     switch (m) {
         case LINK_USB_PI:     return "USB-PI";

@@ -531,7 +531,7 @@ static void drawMenuView(DisplayType& d, const VillageState& state, const UiStat
     d.printf("LINK: %s", getLinkModeName(ui.linkMode));
     d.drawFastHLine(24, 56, 352, GxEPD_BLACK);
 
-    const char* items[7] = {
+    const char* items[8] = {
         state.debate.active ? "Projects & CAST VOTE !" : "Projects & Landmarks",
         "Outpost Chronicle",
         "Villager Roster",
@@ -539,20 +539,21 @@ static void drawMenuView(DisplayType& d, const VillageState& state, const UiStat
         state.motionEnabled ? "Live Motion: ON (8s steps)" : "Live Motion: PAUSED",
         "Sync Now (Auto-Detect Link)",
         "Wi-Fi Setup (Phone Hotspot)",
+        "Reset Village (Back to Day 1)",
     };
 
     d.setTextSize(1);
-    for (int i = 0; i < 7; i++) {
-        int16_t y = 66 + i * 28;
+    for (int i = 0; i < 8; i++) {
+        int16_t y = 62 + i * 25;
         if (i == ui.menuSelection) {
-            d.fillRect(24, y, 352, 22, GxEPD_BLACK);
+            d.fillRect(24, y, 352, 20, GxEPD_BLACK);
             d.setTextColor(GxEPD_WHITE);
-            d.setCursor(34, y + 7);
+            d.setCursor(34, y + 6);
             d.printf("> %s", items[i]);
         } else {
-            d.drawRect(24, y, 352, 22, GxEPD_BLACK);
+            d.drawRect(24, y, 352, 20, GxEPD_BLACK);
             d.setTextColor(GxEPD_BLACK);
-            d.setCursor(34, y + 7);
+            d.setCursor(34, y + 6);
             d.printf("  %s", items[i]);
         }
     }
@@ -760,6 +761,46 @@ static void drawWifiSetupView(DisplayType& d, const VillageState& state) {
     d.print("Waiting for phone...   Press EXIT to cancel.");
 }
 
+static void drawConfirmResetView(DisplayType& d, const VillageState& state, const UiState& ui) {
+    drawTopBar(d, state);
+    d.fillRect(0, 22, 400, 278, GxEPD_WHITE);
+    d.drawRect(20, 42, 360, 232, GxEPD_BLACK);
+    d.drawRect(22, 44, 356, 228, GxEPD_BLACK);
+
+    d.setTextColor(GxEPD_BLACK);
+    d.setTextSize(2);
+    d.setCursor(38, 60);
+    d.print("RESET MOSSGLEN?");
+    d.drawFastHLine(38, 84, 324, GxEPD_BLACK);
+
+    d.setTextSize(1);
+    d.setCursor(38, 102);
+    d.print("This wipes your saved village progress and");
+    d.setCursor(38, 118);
+    d.print("cached AI sprites back to Week 1, Day 1.");
+    d.setCursor(38, 140);
+    d.print("(Your Wi-Fi & server config will be kept.)");
+
+    auto drawChoice = [&](int16_t bx, const char* label, bool sel) {
+        if (sel) {
+            d.fillRect(bx, 184, 152, 34, GxEPD_BLACK);
+            d.setTextColor(GxEPD_WHITE);
+        } else {
+            d.drawRect(bx, 184, 152, 34, GxEPD_BLACK);
+            d.setTextColor(GxEPD_BLACK);
+        }
+        d.setCursor(bx + 16, 197);
+        d.print(label);
+    };
+
+    drawChoice(38,  "Cancel (Keep)", ui.voteSelection == 0);
+    drawChoice(210, "Confirm Reset", ui.voteSelection == 1);
+
+    d.setTextColor(GxEPD_BLACK);
+    d.setCursor(38, 246);
+    d.print("DIAL: Choose   CLICK: Confirm   EXIT: Back");
+}
+
 void renderScreen(DisplayType& display, const VillageState& state, UiState& ui, bool forceFullRefresh) {
     bool doFull = forceFullRefresh || (ui.partialRefreshCount >= 8);
     if (doFull) {
@@ -780,6 +821,7 @@ void renderScreen(DisplayType& display, const VillageState& state, UiState& ui, 
             case VIEW_CHRONICLE:     drawChronicleView(display, state, ui); break;
             case VIEW_ROSTER:        drawRosterView(display, state, ui); break;
             case VIEW_WIFI_SETUP:    drawWifiSetupView(display, state); break;
+            case VIEW_CONFIRM_RESET: drawConfirmResetView(display, state, ui); break;
         }
     } while (display.nextPage());
 

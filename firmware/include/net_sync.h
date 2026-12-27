@@ -52,6 +52,7 @@ bool configSave(const SyncConfig& cfg);
 void configClear(SyncConfig& cfg);
 void configPrint(const SyncConfig& cfg);
 void loadCustomSprites();
+void clearCustomSprites();
 
 // Runs the 3-tier auto-detection cascade:
 //   1. USB-PI (1.5s serial [SYNC_REQ] handshake -> zero Wi-Fi)
