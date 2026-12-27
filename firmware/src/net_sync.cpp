@@ -1,7 +1,9 @@
 #include "net_sync.h"
 #include <ArduinoJson.h>
+#include <DNSServer.h>
 #include <HTTPClient.h>
 #include <LittleFS.h>
+#include <WebServer.h>
 #include <WiFi.h>
 #include <string.h>
 
@@ -213,6 +215,150 @@ LinkMode runAutoSync(VillageState& village, const SyncConfig& cfg) {
     // --- TIER 3: Graceful Offline Standalone Fallback ---
     Serial.println("[SYNC] Tier 3: Running OFFLINE on device LittleFS memory.");
     return LINK_OFFLINE;
+}
+
+// --- On-Device Wi-Fi Setup Captive Portal ("Mossglen-Setup" @ 192.168.4.1) ---
+static WebServer* portalServer = nullptr;
+static DNSServer* portalDns = nullptr;
+static SyncConfig* portalCfg = nullptr;
+static bool portalSaved = false;
+static String scannedOptionsHtml;
+
+static String htmlEscape(const String& s) {
+    String out;
+    out.reserve(s.length() + 8);
+    for (size_t i = 0; i < s.length(); i++) {
+        char c = s[i];
+        if (c == '&') out += "&amp;";
+        else if (c == '<') out += "&lt;";
+        else if (c == '>') out += "&gt;";
+        else if (c == '"') out += "&quot;";
+        else out += c;
+    }
+    return out;
+}
+
+static void handlePortalRoot() {
+    if (!portalServer || !portalCfg) return;
+    String curSsid  = htmlEscape(String(portalCfg->wifiSsid));
+    String curPi    = htmlEscape(String(portalCfg->piUrl));
+    String curCloud = htmlEscape(String(portalCfg->cloudUrl));
+
+    String html = F(
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Mossglen Wi-Fi Setup</title>"
+        "<style>body{font-family:ui-monospace,Menlo,sans-serif;max-width:440px;margin:24px auto;padding:0 16px;background:#f6f6f2;color:#111}"
+        "h2{border-bottom:2px solid #111;padding-bottom:8px}label{display:block;margin-top:12px;font-weight:bold;font-size:13px}"
+        "input,select,button{width:100%;box-sizing:border-box;padding:10px;margin-top:4px;border:2px solid #111;font-family:inherit;font-size:15px;background:#fff}"
+        "button{background:#111;color:#fff;margin-top:18px;font-weight:bold;cursor:pointer}.hint{font-size:12px;color:#555;margin-top:4px}</style>"
+        "</head><body><h2>MOSSGLEN // WI-FI SETUP</h2>"
+        "<form method='POST' action='/save'>"
+        "<label>Pick 2.4 GHz Wi-Fi Network</label>"
+        "<select onchange=\"if(this.value)document.getElementById('ssid').value=this.value\">"
+        "<option value=''>-- Select scanned network --</option>"
+    );
+    html += scannedOptionsHtml;
+    html += F("</select><label>Wi-Fi Name (SSID)</label><input id='ssid' name='ssid' required value='");
+    html += curSsid;
+    html += F("'><label>Wi-Fi Password</label><input name='pass' type='password' placeholder='Leave blank if open network'>"
+              "<div class='hint'>ESP32-S3 connects to 2.4 GHz Wi-Fi networks.</div>"
+              "<label>Cloud / GCP VM Server URL</label><input name='cloud' value='");
+    html += curCloud;
+    html += F("' placeholder='http://136.64.249.209:8080'>"
+              "<label>Local Raspberry Pi LAN URL (optional)</label><input name='pi' value='");
+    html += curPi;
+    html += F("' placeholder='http://mossglen.local:8080'>"
+              "<button type='submit'>Save &amp; Sync Mossglen</button></form></body></html>");
+
+    portalServer->send(200, "text/html", html);
+}
+
+static void handlePortalSave() {
+    if (!portalServer || !portalCfg) return;
+    String ssid  = portalServer->arg("ssid");
+    String pass  = portalServer->arg("pass");
+    String cloud = portalServer->arg("cloud");
+    String pi    = portalServer->arg("pi");
+    ssid.trim();
+    cloud.trim();
+    pi.trim();
+
+    strncpy(portalCfg->wifiSsid, ssid.c_str(), sizeof(portalCfg->wifiSsid) - 1);
+    portalCfg->wifiSsid[sizeof(portalCfg->wifiSsid) - 1] = '\0';
+    strncpy(portalCfg->wifiPass, pass.c_str(), sizeof(portalCfg->wifiPass) - 1);
+    portalCfg->wifiPass[sizeof(portalCfg->wifiPass) - 1] = '\0';
+    strncpy(portalCfg->cloudUrl, cloud.c_str(), sizeof(portalCfg->cloudUrl) - 1);
+    portalCfg->cloudUrl[sizeof(portalCfg->cloudUrl) - 1] = '\0';
+    strncpy(portalCfg->piUrl, pi.c_str(), sizeof(portalCfg->piUrl) - 1);
+    portalCfg->piUrl[sizeof(portalCfg->piUrl) - 1] = '\0';
+
+    configSave(*portalCfg);
+    portalServer->send(200, "text/html",
+        "<!doctype html><html><body style='font-family:monospace;padding:24px'>"
+        "<h2>Saved!</h2><p>Mossglen is closing setup mode and syncing over Wi-Fi now. "
+        "You can close this page.</p></body></html>");
+    delay(300);
+    portalSaved = true;
+}
+
+void startWifiPortal(SyncConfig& cfg) {
+    stopWifiPortal();
+    portalCfg = &cfg;
+    portalSaved = false;
+
+    // Scan nearby 2.4 GHz networks before starting SoftAP
+    Serial.println("[PORTAL] Scanning nearby 2.4 GHz Wi-Fi networks...");
+    WiFi.mode(WIFI_STA);
+    WiFi.disconnect();
+    delay(100);
+    int n = WiFi.scanNetworks(false, false);
+    scannedOptionsHtml = "";
+    for (int i = 0; i < n && i < 16; i++) {
+        String s = WiFi.SSID(i);
+        if (s.isEmpty()) continue;
+        String esc = htmlEscape(s);
+        scannedOptionsHtml += "<option value='" + esc + "'>" + esc + " (" + String(WiFi.RSSI(i)) + " dBm)</option>";
+    }
+    WiFi.scanDelete();
+
+    WiFi.mode(WIFI_AP);
+    WiFi.softAP("Mossglen-Setup");
+    delay(150);
+    IPAddress apIP = WiFi.softAPIP();
+    Serial.printf("[PORTAL] AP 'Mossglen-Setup' live at http://%s\n", apIP.toString().c_str());
+
+    portalDns = new DNSServer();
+    portalDns->start(53, "*", apIP);
+
+    portalServer = new WebServer(80);
+    portalServer->on("/", HTTP_GET, handlePortalRoot);
+    portalServer->on("/save", HTTP_POST, handlePortalSave);
+    portalServer->onNotFound(handlePortalRoot); // Captive portal redirect
+    portalServer->begin();
+}
+
+bool pollWifiPortal(SyncConfig& cfg) {
+    (void)cfg;
+    if (portalDns) portalDns->processNextRequest();
+    if (portalServer) portalServer->handleClient();
+    return portalSaved;
+}
+
+void stopWifiPortal() {
+    if (portalServer) {
+        portalServer->stop();
+        delete portalServer;
+        portalServer = nullptr;
+    }
+    if (portalDns) {
+        portalDns->stop();
+        delete portalDns;
+        portalDns = nullptr;
+    }
+    WiFi.softAPdisconnect(true);
+    WiFi.mode(WIFI_OFF);
+    portalSaved = false;
 }
 
 } // namespace mossglen

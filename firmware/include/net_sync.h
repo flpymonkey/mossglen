@@ -31,4 +31,9 @@ void configPrint(const SyncConfig& cfg);
 //   3. OFFLINE (device LittleFS memory only, zero error banners)
 LinkMode runAutoSync(VillageState& village, const SyncConfig& cfg);
 
+// On-device Wi-Fi Setup Captive Portal ("Mossglen-Setup" AP @ 192.168.4.1)
+void startWifiPortal(SyncConfig& cfg);
+bool pollWifiPortal(SyncConfig& cfg); // returns true once user taps Save
+void stopWifiPortal();
+
 } // namespace mossglen

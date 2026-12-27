@@ -130,10 +130,10 @@ static void handleInputAction(int btnIdx, bool isLongPress) {
 
         case VIEW_MENU:
             if (btnIdx == 0) {
-                ui.menuSelection = (ui.menuSelection + 5) % 6;
+                ui.menuSelection = (ui.menuSelection + 6) % 7;
                 redraw(false);
             } else if (btnIdx == 2) {
-                ui.menuSelection = (ui.menuSelection + 1) % 6;
+                ui.menuSelection = (ui.menuSelection + 1) % 7;
                 redraw(false);
             } else if (btnIdx == 1) {
                 if (ui.menuSelection == 0) {
@@ -161,9 +161,22 @@ static void handleInputAction(int btnIdx, bool isLongPress) {
                     redraw(false);
                 } else if (ui.menuSelection == 5) {
                     triggerAutoSync(true);
+                } else if (ui.menuSelection == 6) {
+                    ui.view = VIEW_WIFI_SETUP;
+                    redraw(true);
+                    startWifiPortal(syncCfg);
                 }
             } else if (btnIdx == 4 || btnIdx == 3) {
                 ui.view = VIEW_DIORAMA;
+                redraw(false);
+            }
+            break;
+
+        case VIEW_WIFI_SETUP:
+            if (btnIdx == 4) { // EXIT cancels Wi-Fi setup portal
+                stopWifiPortal();
+                ui.view = VIEW_DIORAMA;
+                setToast("Wi-Fi setup cancelled.");
                 redraw(false);
             }
             break;
@@ -478,6 +491,14 @@ void setup() {
 
 void loop() {
     const unsigned long now = millis();
+
+    // Handle active on-device Wi-Fi Setup Captive Portal
+    if (ui.view == VIEW_WIFI_SETUP) {
+        if (pollWifiPortal(syncCfg)) {
+            stopWifiPortal();
+            triggerAutoSync(true);
+        }
+    }
 
     // Real-time slow-burn progression (1 real hour = 1 sim hour)
     if (now - lastSimTickMs >= REAL_HOUR_MS) {

@@ -13,6 +13,7 @@ enum UiView : uint8_t {
     VIEW_PROJECTS = 3,
     VIEW_CHRONICLE = 4,
     VIEW_ROSTER = 5,
+    VIEW_WIFI_SETUP = 6,
 };
 
 struct UiState {

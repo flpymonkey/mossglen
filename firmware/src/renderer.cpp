@@ -520,27 +520,28 @@ static void drawMenuView(DisplayType& d, const VillageState& state, const UiStat
     d.printf("LINK: %s", getLinkModeName(ui.linkMode));
     d.drawFastHLine(24, 56, 352, GxEPD_BLACK);
 
-    const char* items[6] = {
+    const char* items[7] = {
         state.debate.active ? "Projects & CAST VOTE !" : "Projects & Landmarks",
         "Outpost Chronicle",
         "Villager Roster",
         (state.totalHours >= state.chimeReadyHour) ? "Ring Wind-Chime (Ready)" : "Ring Wind-Chime (Cooldown)",
         state.motionEnabled ? "Live Motion: ON (8s steps)" : "Live Motion: PAUSED",
         "Sync Now (Auto-Detect Link)",
+        "Wi-Fi Setup (Phone Hotspot)",
     };
 
     d.setTextSize(1);
-    for (int i = 0; i < 6; i++) {
-        int16_t y = 72 + i * 32;
+    for (int i = 0; i < 7; i++) {
+        int16_t y = 66 + i * 28;
         if (i == ui.menuSelection) {
-            d.fillRect(24, y, 352, 24, GxEPD_BLACK);
+            d.fillRect(24, y, 352, 22, GxEPD_BLACK);
             d.setTextColor(GxEPD_WHITE);
-            d.setCursor(34, y + 8);
+            d.setCursor(34, y + 7);
             d.printf("> %s", items[i]);
         } else {
-            d.drawRect(24, y, 352, 24, GxEPD_BLACK);
+            d.drawRect(24, y, 352, 22, GxEPD_BLACK);
             d.setTextColor(GxEPD_BLACK);
-            d.setCursor(34, y + 8);
+            d.setCursor(34, y + 7);
             d.printf("  %s", items[i]);
         }
     }
@@ -681,6 +682,46 @@ static void drawRosterView(DisplayType& d, const VillageState& state, const UiSt
     d.print("DIAL: Select   CLICK: Open Card   EXIT: Back");
 }
 
+static void drawWifiSetupView(DisplayType& d, const VillageState& state) {
+    drawTopBar(d, state);
+    d.fillRect(0, 22, 400, 278, GxEPD_WHITE);
+    d.drawRect(16, 34, 368, 250, GxEPD_BLACK);
+    d.drawRect(18, 36, 364, 246, GxEPD_BLACK);
+
+    d.setTextColor(GxEPD_BLACK);
+    d.setTextSize(2);
+    d.setCursor(32, 48);
+    d.print("WI-FI SETUP MODE");
+    d.drawFastHLine(32, 72, 336, GxEPD_BLACK);
+
+    d.setTextSize(1);
+    d.setCursor(32, 88);
+    d.print("1. On your phone or laptop, join Wi-Fi:");
+    d.fillRect(32, 102, 336, 26, GxEPD_BLACK);
+    d.setTextColor(GxEPD_WHITE);
+    d.setTextSize(2);
+    d.setCursor(44, 108);
+    d.print("Mossglen-Setup");
+
+    d.setTextColor(GxEPD_BLACK);
+    d.setTextSize(1);
+    d.setCursor(32, 142);
+    d.print("2. Setup page opens automatically, or visit:");
+    d.setTextSize(2);
+    d.setCursor(44, 158);
+    d.print("http://192.168.4.1");
+
+    d.setTextSize(1);
+    d.setCursor(32, 194);
+    d.print("3. Pick your 2.4 GHz Wi-Fi, enter password,");
+    d.setCursor(32, 208);
+    d.print("   and tap Save & Sync Mossglen.");
+
+    d.drawFastHLine(32, 236, 336, GxEPD_BLACK);
+    d.setCursor(32, 250);
+    d.print("Waiting for phone...   Press EXIT to cancel.");
+}
+
 void renderScreen(DisplayType& display, const VillageState& state, UiState& ui, bool forceFullRefresh) {
     bool doFull = forceFullRefresh || (ui.partialRefreshCount >= 8);
     if (doFull) {
@@ -700,6 +741,7 @@ void renderScreen(DisplayType& display, const VillageState& state, UiState& ui, 
             case VIEW_PROJECTS:      drawProjectsView(display, state, ui); break;
             case VIEW_CHRONICLE:     drawChronicleView(display, state, ui); break;
             case VIEW_ROSTER:        drawRosterView(display, state, ui); break;
+            case VIEW_WIFI_SETUP:    drawWifiSetupView(display, state); break;
         }
     } while (display.nextPage());
 
