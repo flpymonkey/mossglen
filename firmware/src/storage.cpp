@@ -26,7 +26,7 @@ bool storageLoad(VillageState& state) {
     VillageState tmp;
     size_t n = f.read(reinterpret_cast<uint8_t*>(&tmp), sizeof(VillageState));
     f.close();
-    if (n != sizeof(VillageState) || tmp.magic != 0x4D4F5353 || tmp.version != 2) {
+    if (n != sizeof(VillageState) || tmp.magic != 0x4D4F5353 || tmp.version != 3) {
         return false;
     }
     state = tmp;

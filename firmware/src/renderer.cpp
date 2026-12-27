@@ -38,8 +38,9 @@ static void drawTopBar(DisplayType& d, const VillageState& state) {
     d.setTextColor(GxEPD_WHITE);
     d.setTextSize(1);
     d.setCursor(8, 7);
-    d.printf("MOSSGLEN  W%u D%u %02u:00",
-             getWeek(state), getDayOfWeek(state), getHourOfDay(state));
+    uint8_t dispMin = state.ntpSynced ? state.syncedMinute : 0;
+    d.printf("MOSSGLEN  W%u D%u %02u:%02u",
+             getWeek(state), getDayOfWeek(state), getHourOfDay(state), dispMin);
 
     if (state.debate.active) {
         // High-contrast inverted alert pill

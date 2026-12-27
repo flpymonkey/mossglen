@@ -7,6 +7,7 @@
 #include <WiFi.h>
 #include <mbedtls/base64.h>
 #include <string.h>
+#include <time.h>
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -107,6 +108,7 @@ static void setDefaults(SyncConfig& cfg) {
 #ifdef MOSSGLEN_CLOUD_URL
     strncpy(cfg.cloudUrl, MOSSGLEN_CLOUD_URL, sizeof(cfg.cloudUrl) - 1);
 #endif
+    strncpy(cfg.tzPosix, "CST6CDT,M3.2.0,M11.1.0", sizeof(cfg.tzPosix) - 1);
 }
 
 bool configLoad(SyncConfig& cfg) {
@@ -134,6 +136,9 @@ bool configLoad(SyncConfig& cfg) {
     if (doc["cloud_url"].is<const char*>()) {
         strncpy(cfg.cloudUrl, doc["cloud_url"].as<const char*>(), sizeof(cfg.cloudUrl) - 1);
     }
+    if (doc["tz_posix"].is<const char*>()) {
+        strncpy(cfg.tzPosix, doc["tz_posix"].as<const char*>(), sizeof(cfg.tzPosix) - 1);
+    }
     return true;
 }
 
@@ -143,6 +148,7 @@ bool configSave(const SyncConfig& cfg) {
     doc["wifi_pass"] = cfg.wifiPass;
     doc["pi_url"]    = cfg.piUrl;
     doc["cloud_url"] = cfg.cloudUrl;
+    doc["tz_posix"]  = cfg.tzPosix;
 
     File f = LittleFS.open(CONFIG_PATH, "w");
     if (!f) return false;
@@ -304,6 +310,22 @@ LinkMode runAutoSync(VillageState& village, const SyncConfig& cfg) {
 
         if (WiFi.status() == WL_CONNECTED) {
             Serial.printf("[SYNC] Wi-Fi connected (%s)\n", WiFi.localIP().toString().c_str());
+
+            // Sync real wall-clock time via NTP so morning/night matches your desk clock
+            const char* tz = cfg.tzPosix[0] ? cfg.tzPosix : "CST6CDT,M3.2.0,M11.1.0";
+            configTzTime(tz, "pool.ntp.org", "time.nist.gov");
+            struct tm timeinfo;
+            if (getLocalTime(&timeinfo, 3000)) {
+                uint32_t currentDay = village.totalHours / 24;
+                village.totalHours = currentDay * 24 + timeinfo.tm_hour;
+                village.syncedMinute = timeinfo.tm_min;
+                village.ntpSynced = true;
+                Serial.printf("[NTP] Wall-clock synced: %02d:%02d (%s)\n",
+                              timeinfo.tm_hour, timeinfo.tm_min, tz);
+            } else {
+                Serial.println("[NTP] Time sync skipped (timeout).");
+            }
+
             LinkMode result = LINK_OFFLINE;
             if (tryFetchUrl(village, cfg.piUrl)) {
                 result = LINK_WIFI_PI;

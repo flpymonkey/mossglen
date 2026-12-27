@@ -17,6 +17,7 @@ struct SyncConfig {
     char wifiPass[64];
     char piUrl[96];    // e.g. "http://mossglen.local:8080" or "http://192.168.1.164:8080"
     char cloudUrl[96]; // e.g. "https://mossglen-xyz.a.run.app"
+    char tzPosix[48];  // POSIX TZ string (default US Central: "CST6CDT,M3.2.0,M11.1.0")
 };
 
 constexpr int MAX_CUSTOM_SPRITES   = 4;

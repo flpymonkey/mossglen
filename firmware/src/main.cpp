@@ -36,10 +36,13 @@ ButtonInput inputs[5] = {
     {"EXIT", PIN_BTN_EXIT, false, 0, false},
 };
 
-constexpr unsigned long REAL_HOUR_MS = 3600000UL;
-constexpr unsigned long ANIM_STEP_MS = 8000UL; // Villager walk/work step every 8s on diorama
+constexpr unsigned long REAL_HOUR_MS          = 3600000UL;
+constexpr unsigned long AUTO_SYNC_INTERVAL_MS = 3UL * 3600000UL; // Auto Wi-Fi + NTP sync every 3 hours
+constexpr unsigned long ANIM_STEP_MS          = 8000UL;          // Villager walk/work step every 8s on diorama
 unsigned long lastSimTickMs = 0;
+unsigned long lastAutoSyncMs = 0;
 unsigned long lastAnimTickMs = 0;
+unsigned long lastMinTickMs = 0;
 
 static void playChimeTone(uint16_t freq, uint16_t durMs) {
     if (!village.buzzerEnabled) return;
@@ -57,8 +60,9 @@ static void redraw(bool forceFull = false) {
 }
 
 static void triggerAutoSync(bool redrawAfter) {
+    lastAutoSyncMs = millis();
     ui.linkMode = runAutoSync(village, syncCfg);
-    if (ui.linkMode == LINK_WIFI_PI || ui.linkMode == LINK_WIFI_CLOUD) {
+    if (ui.linkMode == LINK_WIFI_PI || ui.linkMode == LINK_WIFI_CLOUD || village.ntpSynced) {
         storageSave(village);
     }
     char msg[48];
@@ -487,7 +491,9 @@ void setup() {
 
     triggerAutoSync(false);
     lastSimTickMs = millis();
+    lastAutoSyncMs = lastSimTickMs;
     lastAnimTickMs = lastSimTickMs;
+    lastMinTickMs = lastSimTickMs;
     redraw(true);
     printStateSummary(village);
     Serial.println("[MOSSGLEN] Ready! Type 'help' for USB serial commands.");
@@ -504,6 +510,12 @@ void loop() {
         }
     }
 
+    // Keep wall-clock minute ticking smoothly between NTP syncs
+    if (village.ntpSynced && (now - lastMinTickMs >= 60000UL)) {
+        lastMinTickMs += 60000UL;
+        village.syncedMinute = (village.syncedMinute + 1) % 60;
+    }
+
     // Real-time slow-burn progression (1 real hour = 1 sim hour)
     if (now - lastSimTickMs >= REAL_HOUR_MS) {
         lastSimTickMs += REAL_HOUR_MS;
@@ -512,6 +524,12 @@ void loop() {
         if (ui.view == VIEW_DIORAMA) {
             redraw(false);
         }
+    }
+
+    // Automatic Wi-Fi + NTP sync every 3 hours (outside Wi-Fi setup portal)
+    if (ui.view != VIEW_WIFI_SETUP && (now - lastAutoSyncMs >= AUTO_SYNC_INTERVAL_MS)) {
+        Serial.println("[SYNC] Scheduled 3-hour auto-sync triggered.");
+        triggerAutoSync(ui.view == VIEW_DIORAMA);
     }
 
     // Live villager walk/work animation on diorama (~0.6s partial refresh every 8s)

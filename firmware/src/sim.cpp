@@ -6,7 +6,7 @@
 namespace mossglen {
 
 constexpr uint32_t STATE_MAGIC   = 0x4D4F5353; // "MOSS"
-constexpr uint16_t STATE_VERSION = 2;
+constexpr uint16_t STATE_VERSION = 3;
 
 const VillagerDef VILLAGER_DEFS[NUM_VILLAGERS] = {
     {"BRAM", "Moss-Mason",      "Patient, Perfectionist", 5,  20, V_T04,  V_PIP, false, false, false, 68,  212},

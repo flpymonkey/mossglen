@@ -111,6 +111,8 @@ struct VillageState {
     bool buzzerEnabled;
     bool motionEnabled;
     uint16_t sceneTick;
+    uint8_t syncedMinute;     // 0..59 from NTP when Wi-Fi synced
+    bool ntpSynced;
 
     int8_t activeLandmark;    // -1 when debating or all complete
     float landmarkProgress[NUM_LANDMARKS];
