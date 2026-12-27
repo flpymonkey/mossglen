@@ -27,3 +27,6 @@ constexpr int PIN_SD_CS   = 10;
 constexpr int PIN_SD_MOSI = 40;
 constexpr int PIN_SD_MISO = 13;
 constexpr int PIN_SD_CLK  = 39;
+
+// Optional Piezo Buzzer on 2x10 expansion header (muteable in menu)
+constexpr int PIN_BUZZER  = 14;

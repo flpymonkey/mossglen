@@ -1,187 +1,404 @@
 #include <Arduino.h>
 #include <SPI.h>
-#include <GxEPD2_BW.h>
 #include "pins.h"
+#include "sim.h"
+#include "storage.h"
+#include "renderer.h"
+
+using namespace mossglen;
 
 #if MOSSGLEN_EPD_SSD1683
-// CrowPanel 4.2" V1.0 (400x300, SSD1683 / GDEY042T81)
-using DisplayType = GxEPD2_BW<GxEPD2_420_GDEY042T81, GxEPD2_420_GDEY042T81::HEIGHT>;
 DisplayType display(GxEPD2_420_GDEY042T81(PIN_EPD_CS, PIN_EPD_DC, PIN_EPD_RST, PIN_EPD_BUSY));
 constexpr const char* EPD_DRIVER_NAME = "GxEPD2_420_GDEY042T81 (SSD1683)";
 #else
-// CrowPanel 4.2" V1.2+ (400x300, UC8276C / SE0420NQ04)
-using DisplayType = GxEPD2_BW<GxEPD2_420_SE0420NQ04, GxEPD2_420_SE0420NQ04::HEIGHT>;
 DisplayType display(GxEPD2_420_SE0420NQ04(PIN_EPD_CS, PIN_EPD_DC, PIN_EPD_RST, PIN_EPD_BUSY));
 constexpr const char* EPD_DRIVER_NAME = "GxEPD2_420_SE0420NQ04 (UC8276C)";
 #endif
 
-struct ButtonState {
+VillageState village;
+UiState ui = {VIEW_DIORAMA, 0, 0, 0, 0, 0, "", 8}; // force full refresh on boot
+
+struct ButtonInput {
     const char* name;
     int pin;
-    bool lastPressed;
-    unsigned long lastChangeMs;
+    bool pressed;
+    unsigned long changedMs;
+    bool longHandled;
 };
 
-ButtonState buttons[] = {
-    {"UP",   PIN_BTN_UP,   false, 0},
-    {"CONF", PIN_BTN_CONF, false, 0},
-    {"DOWN", PIN_BTN_DOWN, false, 0},
-    {"MENU", PIN_BTN_MENU, false, 0},
-    {"EXIT", PIN_BTN_EXIT, false, 0},
+ButtonInput inputs[5] = {
+    {"UP",   PIN_BTN_UP,   false, 0, false},
+    {"CONF", PIN_BTN_CONF, false, 0, false},
+    {"DOWN", PIN_BTN_DOWN, false, 0, false},
+    {"MENU", PIN_BTN_MENU, false, 0, false},
+    {"EXIT", PIN_BTN_EXIT, false, 0, false},
 };
 
-String lastEvent = "Boot complete";
-uint32_t updateCount = 0;
+constexpr unsigned long REAL_HOUR_MS = 3600000UL;
+unsigned long lastSimTickMs = 0;
 
-void drawSmokeTestScreen(const String& statusLine) {
-    updateCount++;
-    display.setFullWindow();
-    display.firstPage();
-    do {
-        display.fillScreen(GxEPD_WHITE);
-
-        // Outer frame
-        display.drawRect(8, 8, 384, 284, GxEPD_BLACK);
-        display.drawRect(10, 10, 380, 280, GxEPD_BLACK);
-
-        // Header bar
-        display.fillRect(10, 10, 380, 34, GxEPD_BLACK);
-        display.setTextColor(GxEPD_WHITE);
-        display.setTextSize(2);
-        display.setCursor(22, 19);
-        display.print("MOSSGLEN // BRING-UP");
-
-        // Body text
-        display.setTextColor(GxEPD_BLACK);
-        display.setTextSize(2);
-        display.setCursor(24, 66);
-        display.print("CrowPanel 4.2\" ESP32-S3");
-
-        display.setTextSize(1);
-        display.setCursor(24, 96);
-        display.printf("Canvas: 400x300 1-bit  |  Updates: %lu", (unsigned long)updateCount);
-
-        display.setCursor(24, 114);
-        display.printf("Driver: %s", EPD_DRIVER_NAME);
-
-        display.setCursor(24, 132);
-        display.printf("GPIO7 Power Rail: HIGH  |  PSRAM: %u KB", (unsigned)(ESP.getPsramSize() / 1024));
-
-        // Divider
-        display.drawFastHLine(24, 156, 352, GxEPD_BLACK);
-
-        // Input & Serial status
-        display.setTextSize(2);
-        display.setCursor(24, 174);
-        display.print("Last Event:");
-
-        display.setTextSize(2);
-        display.setCursor(24, 202);
-        display.print(statusLine);
-
-        display.setTextSize(1);
-        display.setCursor(24, 250);
-        display.print("Roll dial (IO4-6) or press MENU/EXIT (IO2/IO1).");
-        display.setCursor(24, 266);
-        display.print("USB Serial Console @ 115200: type 'help'");
-    } while (display.nextPage());
-
-    display.hibernate();
+static void playChimeTone(uint16_t freq, uint16_t durMs) {
+    if (!village.buzzerEnabled) return;
+    tone(PIN_BUZZER, freq, durMs);
 }
 
-void printStatus() {
-    Serial.println("=== MOSSGLEN DEVICE STATUS ===");
-    Serial.printf("Chip: %s (Rev %d)\n", ESP.getChipModel(), ESP.getChipRevision());
-    Serial.printf("Flash: %u MB | PSRAM: %u KB\n",
-                  (unsigned)(ESP.getFlashChipSize() / (1024 * 1024)),
-                  (unsigned)(ESP.getPsramSize() / 1024));
-    Serial.printf("Driver: %s\n", EPD_DRIVER_NAME);
-    Serial.printf("Updates: %lu | Last Event: %s\n", (unsigned long)updateCount, lastEvent.c_str());
-    Serial.println("==============================");
+static void setToast(const char* msg) {
+    strncpy(ui.toast, msg, sizeof(ui.toast) - 1);
+    ui.toast[sizeof(ui.toast) - 1] = '\0';
 }
 
-void handleSerialCommand(String cmd) {
+static void redraw(bool forceFull = false) {
+    renderScreen(display, village, ui, forceFull);
+    ui.toast[0] = '\0';
+}
+
+static void handleInputAction(int btnIdx, bool isLongPress) {
+    // Long-press EXIT always forces a crisp full refresh back to diorama
+    if (btnIdx == 4 && isLongPress) {
+        ui.view = VIEW_DIORAMA;
+        setToast("Full e-paper refresh complete.");
+        playChimeTone(660, 40);
+        redraw(true);
+        return;
+    }
+
+    switch (ui.view) {
+        case VIEW_DIORAMA:
+            if (btnIdx == 0) { // UP
+                ui.focusedVillager = (ui.focusedVillager + NUM_VILLAGERS - 1) % NUM_VILLAGERS;
+                playChimeTone(520, 20);
+                redraw(false);
+            } else if (btnIdx == 2) { // DOWN
+                ui.focusedVillager = (ui.focusedVillager + 1) % NUM_VILLAGERS;
+                playChimeTone(480, 20);
+                redraw(false);
+            } else if (btnIdx == 1) { // CONF
+                ui.view = VIEW_VILLAGER_CARD;
+                ui.cardSelection = 0;
+                playChimeTone(740, 25);
+                redraw(false);
+            } else if (btnIdx == 3) { // MENU
+                ui.view = VIEW_MENU;
+                ui.menuSelection = 0;
+                playChimeTone(620, 25);
+                redraw(false);
+            } else if (btnIdx == 4) { // EXIT
+                redraw(false);
+            }
+            break;
+
+        case VIEW_VILLAGER_CARD:
+            if (btnIdx == 0 || btnIdx == 2) {
+                ui.cardSelection = (ui.cardSelection == 0) ? 1 : 0;
+                redraw(false);
+            } else if (btnIdx == 1) {
+                bool ok = (ui.cardSelection == 0)
+                              ? patronOfferTea(village, ui.focusedVillager)
+                              : patronOfferPraise(village, ui.focusedVillager);
+                if (ok) {
+                    storageSave(village);
+                    playChimeTone(880, 50);
+                    ui.view = VIEW_DIORAMA;
+                    setToast(ui.cardSelection == 0 ? "Shared warm tea!" : "Shared quiet praise!");
+                } else {
+                    playChimeTone(260, 40);
+                }
+                redraw(false);
+            } else if (btnIdx == 4 || btnIdx == 3) {
+                ui.view = VIEW_DIORAMA;
+                redraw(false);
+            }
+            break;
+
+        case VIEW_MENU:
+            if (btnIdx == 0) {
+                ui.menuSelection = (ui.menuSelection + 5) % 6;
+                redraw(false);
+            } else if (btnIdx == 2) {
+                ui.menuSelection = (ui.menuSelection + 1) % 6;
+                redraw(false);
+            } else if (btnIdx == 1) {
+                if (ui.menuSelection == 0) {
+                    ui.view = VIEW_PROJECTS;
+                    ui.voteSelection = 0;
+                    redraw(false);
+                } else if (ui.menuSelection == 1) {
+                    ui.view = VIEW_CHRONICLE;
+                    ui.chronicleScroll = 0;
+                    redraw(false);
+                } else if (ui.menuSelection == 2) {
+                    ui.view = VIEW_ROSTER;
+                    redraw(false);
+                } else if (ui.menuSelection == 3) {
+                    if (patronRingChime(village)) {
+                        storageSave(village);
+                        playChimeTone(988, 60);
+                        ui.view = VIEW_DIORAMA;
+                        setToast("Wind-chime echoed across Mossglen!");
+                    }
+                    redraw(false);
+                } else if (ui.menuSelection == 4) {
+                    village.buzzerEnabled = !village.buzzerEnabled;
+                    storageSave(village);
+                    redraw(false);
+                } else if (ui.menuSelection == 5) {
+                    ui.view = VIEW_DIORAMA;
+                    redraw(true);
+                }
+            } else if (btnIdx == 4 || btnIdx == 3) {
+                ui.view = VIEW_DIORAMA;
+                redraw(false);
+            }
+            break;
+
+        case VIEW_PROJECTS:
+            if (village.debate.active) {
+                if (btnIdx == 0 || btnIdx == 2) {
+                    ui.voteSelection = (ui.voteSelection == 0) ? 1 : 0;
+                    redraw(false);
+                } else if (btnIdx == 1) {
+                    if (castPatronVote(village, ui.voteSelection)) {
+                        storageSave(village);
+                        playChimeTone(880, 60);
+                        ui.view = VIEW_DIORAMA;
+                        setToast("Patron vote cast! Stakes placed.");
+                        redraw(true);
+                    }
+                } else if (btnIdx == 4) {
+                    ui.view = VIEW_MENU;
+                    redraw(false);
+                }
+            } else if (btnIdx == 4 || btnIdx == 1) {
+                ui.view = VIEW_MENU;
+                redraw(false);
+            }
+            break;
+
+        case VIEW_CHRONICLE:
+            if (btnIdx == 0 && ui.chronicleScroll > 0) {
+                ui.chronicleScroll--;
+                redraw(false);
+            } else if (btnIdx == 2 && ui.chronicleScroll + 8 < village.chronicleCount) {
+                ui.chronicleScroll++;
+                redraw(false);
+            } else if (btnIdx == 4) {
+                ui.view = VIEW_MENU;
+                redraw(false);
+            }
+            break;
+
+        case VIEW_ROSTER:
+            if (btnIdx == 0) {
+                ui.focusedVillager = (ui.focusedVillager + NUM_VILLAGERS - 1) % NUM_VILLAGERS;
+                redraw(false);
+            } else if (btnIdx == 2) {
+                ui.focusedVillager = (ui.focusedVillager + 1) % NUM_VILLAGERS;
+                redraw(false);
+            } else if (btnIdx == 1) {
+                ui.view = VIEW_VILLAGER_CARD;
+                ui.cardSelection = 0;
+                redraw(false);
+            } else if (btnIdx == 4) {
+                ui.view = VIEW_MENU;
+                redraw(false);
+            }
+            break;
+    }
+}
+
+static void handleSerialCommand(String cmd) {
     cmd.trim();
     if (cmd.isEmpty()) return;
 
     if (cmd == "help") {
-        Serial.println("Commands: help | ping | status | refresh | msg <text>");
+        Serial.println("Mossglen USB Console Commands:");
+        Serial.println("  status | state                 - print hardware & village status");
+        Serial.println("  jump <N>h | jump <N>d          - advance simulation (e.g. 'jump 12h', 'jump 3d')");
+        Serial.println("  vote 1 | vote 2                - cast Patron vote on active debate");
+        Serial.println("  weather clear|cloudy|rain|breezy");
+        Serial.println("  tea | praise | chime           - trigger Patron actions");
+        Serial.println("  view diorama|menu|projects|chronicle|roster");
+        Serial.println("  refresh                        - force full e-paper refresh");
+        Serial.println("  reset                          - reset village back to Week 1 Day 1");
     } else if (cmd == "ping") {
         Serial.println("pong");
-    } else if (cmd == "status") {
-        printStatus();
+    } else if (cmd == "status" || cmd == "state") {
+        Serial.printf("Driver: %s | Flash: %uMB | PSRAM: %uKB\n",
+                      EPD_DRIVER_NAME,
+                      (unsigned)(ESP.getFlashChipSize() / (1024 * 1024)),
+                      (unsigned)(ESP.getPsramSize() / 1024));
+        printStateSummary(village);
+    } else if (cmd.startsWith("jump ")) {
+        String arg = cmd.substring(5);
+        arg.trim();
+        uint32_t hours = 0;
+        if (arg.endsWith("d") || arg.endsWith("D")) {
+            hours = arg.substring(0, arg.length() - 1).toInt() * 24;
+        } else if (arg.endsWith("h") || arg.endsWith("H")) {
+            hours = arg.substring(0, arg.length() - 1).toInt();
+        } else {
+            hours = arg.toInt();
+        }
+        if (hours > 0 && hours <= 2000) {
+            Serial.printf("[SIM] Jumping forward +%lu hours...\n", (unsigned long)hours);
+            advanceHours(village, hours);
+            storageSave(village);
+            ui.view = VIEW_DIORAMA;
+            redraw(true);
+            printStateSummary(village);
+        } else {
+            Serial.println("Usage: jump 12h  or  jump 3d (max 2000h)");
+        }
+    } else if (cmd == "vote 1" || cmd == "vote 2") {
+        uint8_t idx = (cmd == "vote 1") ? 0 : 1;
+        if (castPatronVote(village, idx)) {
+            storageSave(village);
+            ui.view = VIEW_DIORAMA;
+            setToast("Patron vote cast via USB!");
+            redraw(true);
+            printStateSummary(village);
+        } else {
+            Serial.println("No active proposal debate right now.");
+        }
+    } else if (cmd.startsWith("weather ")) {
+        String w = cmd.substring(8);
+        w.trim();
+        w.toLowerCase();
+        if (w == "clear") setWeatherOverride(village, WEATHER_CLEAR);
+        else if (w == "cloudy") setWeatherOverride(village, WEATHER_CLOUDY);
+        else if (w == "rain") setWeatherOverride(village, WEATHER_RAIN);
+        else if (w == "breezy") setWeatherOverride(village, WEATHER_BREEZY);
+        else { Serial.println("Unknown weather. Use clear|cloudy|rain|breezy."); return; }
+        storageSave(village);
+        redraw(false);
+        Serial.printf("[SIM] Weather set to %s.\n", getWeatherName(static_cast<Weather>(village.weather)));
+    } else if (cmd == "tea") {
+        if (patronOfferTea(village, ui.focusedVillager)) {
+            storageSave(village);
+            setToast("Shared warm tea!");
+            redraw(false);
+            Serial.println("[PATRON] Tea shared.");
+        } else {
+            Serial.println("[PATRON] Tea is on cooldown.");
+        }
+    } else if (cmd == "praise") {
+        if (patronOfferPraise(village, ui.focusedVillager)) {
+            storageSave(village);
+            setToast("Shared quiet praise!");
+            redraw(false);
+            Serial.println("[PATRON] Praise shared.");
+        } else {
+            Serial.println("[PATRON] Praise is on cooldown.");
+        }
+    } else if (cmd == "chime") {
+        if (patronRingChime(village)) {
+            storageSave(village);
+            setToast("Wind-chime echoed across Mossglen!");
+            redraw(false);
+            Serial.println("[PATRON] Wind-chime rung.");
+        } else {
+            Serial.println("[PATRON] Wind-chime is on cooldown.");
+        }
+    } else if (cmd.startsWith("view ")) {
+        String v = cmd.substring(5);
+        v.trim();
+        v.toLowerCase();
+        if (v == "diorama") ui.view = VIEW_DIORAMA;
+        else if (v == "menu") ui.view = VIEW_MENU;
+        else if (v == "projects") ui.view = VIEW_PROJECTS;
+        else if (v == "chronicle") ui.view = VIEW_CHRONICLE;
+        else if (v == "roster") ui.view = VIEW_ROSTER;
+        else { Serial.println("Views: diorama|menu|projects|chronicle|roster"); return; }
+        redraw(false);
     } else if (cmd == "refresh") {
-        lastEvent = "Serial refresh";
-        Serial.println("[EPD] Full refresh...");
-        drawSmokeTestScreen(lastEvent);
-        Serial.println("[EPD] Done.");
-    } else if (cmd.startsWith("msg ")) {
-        lastEvent = cmd.substring(4);
-        Serial.printf("[EPD] Drawing message: %s\n", lastEvent.c_str());
-        drawSmokeTestScreen(lastEvent);
-        Serial.println("[EPD] Done.");
+        redraw(true);
+        Serial.println("[EPD] Full refresh complete.");
+    } else if (cmd == "reset") {
+        storageReset();
+        initVillage(village);
+        storageSave(village);
+        ui.view = VIEW_DIORAMA;
+        setToast("Fresh Mossglen village started!");
+        redraw(true);
+        printStateSummary(village);
     } else {
-        Serial.printf("Unknown command: '%s' (type 'help')\n", cmd.c_str());
+        Serial.printf("Unknown command '%s' (type 'help')\n", cmd.c_str());
     }
 }
 
 void setup() {
     Serial.begin(115200);
-    delay(400);
-    Serial.println("\n[MOSSGLEN] Booting CrowPanel 4.2\" bring-up firmware...");
+    delay(350);
+    Serial.println("\n[MOSSGLEN] Booting Phase 2 firmware...");
 
-    // Configure physical inputs
-    for (auto& btn : buttons) {
+    for (auto& btn : inputs) {
         pinMode(btn.pin, INPUT_PULLUP);
     }
 
-    // CRITICAL: Power on the e-paper rail before SPI init
-    pinMode(PIN_EPD_BUSY, INPUT);
-    pinMode(PIN_EPD_RST, OUTPUT);
+    // Power on e-paper rail before SPI init
     pinMode(PIN_EPD_PWR, OUTPUT);
     digitalWrite(PIN_EPD_PWR, HIGH);
-    delay(100);
-    Serial.printf("[PROBE] After PWR=HIGH: BUSY=%d\n", digitalRead(PIN_EPD_BUSY));
+    delay(60);
 
-    digitalWrite(PIN_EPD_RST, HIGH);
-    delay(50);
-    digitalWrite(PIN_EPD_RST, LOW);
-    delay(20);
-    Serial.printf("[PROBE] During RST=LOW: BUSY=%d\n", digitalRead(PIN_EPD_BUSY));
-    digitalWrite(PIN_EPD_RST, HIGH);
-    delay(10);
-    Serial.printf("[PROBE] 10ms after RST=HIGH: BUSY=%d\n", digitalRead(PIN_EPD_BUSY));
-    delay(200);
-    Serial.printf("[PROBE] 210ms after RST=HIGH: BUSY=%d\n", digitalRead(PIN_EPD_BUSY));
-
-    // Initialize custom SPI bus for CrowPanel 4.2"
     SPI.begin(PIN_EPD_CLK, -1, PIN_EPD_MOSI, PIN_EPD_CS);
     display.init(115200, true, 50, false);
     display.setRotation(0);
 
-    Serial.println("[MOSSGLEN] Drawing initial 400x300 smoke-test frame...");
-    drawSmokeTestScreen(lastEvent);
-    printStatus();
-    Serial.println("[MOSSGLEN] Ready. Type 'help' for USB serial commands.");
+    storageInit();
+    if (!storageLoad(village)) {
+        Serial.println("[STORAGE] Starting new Mossglen village (Week 1, Day 1).");
+        initVillage(village);
+        storageSave(village);
+    } else {
+        Serial.println("[STORAGE] Loaded saved Mossglen village from LittleFS.");
+    }
+
+    lastSimTickMs = millis();
+    redraw(true);
+    printStateSummary(village);
+    Serial.println("[MOSSGLEN] Ready! Type 'help' for USB serial commands.");
 }
 
 void loop() {
-    // Poll buttons with simple debounce
     const unsigned long now = millis();
-    for (auto& btn : buttons) {
-        bool pressed = (digitalRead(btn.pin) == LOW);
-        if (pressed != btn.lastPressed && (now - btn.lastChangeMs) > 40) {
-            btn.lastChangeMs = now;
-            btn.lastPressed = pressed;
-            if (pressed) {
-                lastEvent = String("Button: ") + btn.name + " (IO" + String(btn.pin) + ")";
-                Serial.printf("[INPUT] %s\n", lastEvent.c_str());
-                drawSmokeTestScreen(lastEvent);
-            }
+
+    // Real-time slow-burn progression (1 real hour = 1 sim hour)
+    if (now - lastSimTickMs >= REAL_HOUR_MS) {
+        lastSimTickMs += REAL_HOUR_MS;
+        advanceHours(village, 1);
+        storageSave(village);
+        if (ui.view == VIEW_DIORAMA) {
+            redraw(false);
         }
     }
 
-    // Handle USB serial console commands
+    // Debounced button & rotary dial handling (+ long-press EXIT)
+    for (int i = 0; i < 5; i++) {
+        bool isDown = (digitalRead(inputs[i].pin) == LOW);
+        if (isDown != inputs[i].pressed && (now - inputs[i].changedMs) > 40) {
+            inputs[i].changedMs = now;
+            inputs[i].pressed = isDown;
+            if (isDown) {
+                inputs[i].longHandled = false;
+                if (i != 4) { // Non-EXIT acts immediately on press
+                    Serial.printf("[INPUT] %s\n", inputs[i].name);
+                    handleInputAction(i, false);
+                }
+            } else {
+                // EXIT acts on release if not already handled as long-press
+                if (i == 4 && !inputs[i].longHandled) {
+                    Serial.println("[INPUT] EXIT");
+                    handleInputAction(4, false);
+                }
+            }
+        } else if (i == 4 && inputs[i].pressed && !inputs[i].longHandled && (now - inputs[i].changedMs) > 900) {
+            inputs[i].longHandled = true;
+            Serial.println("[INPUT] EXIT (LONG PRESS -> Full Refresh)");
+            handleInputAction(4, true);
+        }
+    }
+
+    // USB Serial console
     if (Serial.available()) {
         String line = Serial.readStringUntil('\n');
         handleSerialCommand(line);
