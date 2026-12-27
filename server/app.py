@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import base64
+from datetime import datetime
 import os
 from pathlib import Path
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -32,9 +34,13 @@ class ReflectRequest(BaseModel):
 def api_sync() -> dict:
     """Compact JSON bundle fetched by the CrowPanel ESP32-S3 (Wi-Fi or USB bridge)."""
     st = load_state()
+    tz_name = os.environ.get("MOSSGLEN_TZ", "America/Chicago")
+    now_local = datetime.now(ZoneInfo(tz_name))
     return {
         "anchor_count": st["anchor_count"],
         "last_anchor": st["last_anchor"],
+        "local_hour": now_local.hour,
+        "local_minute": now_local.minute,
         "weather": st["weather"],
         "season": st["season"],
         "villagers": [

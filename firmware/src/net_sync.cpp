@@ -176,6 +176,19 @@ static bool applySyncJson(VillageState& village, const String& payload) {
     JsonDocument doc;
     if (deserializeJson(doc, payload)) return false;
 
+    // Sync exact local desk clock from server if provided (works even if UDP NTP is blocked)
+    if (doc["local_hour"].is<int>()) {
+        int h = doc["local_hour"].as<int>();
+        int m = doc["local_minute"] | 0;
+        if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+            uint32_t currentDay = village.totalHours / 24;
+            village.totalHours = currentDay * 24 + static_cast<uint32_t>(h);
+            village.syncedMinute = static_cast<uint8_t>(m);
+            village.ntpSynced = true;
+            Serial.printf("[CLOCK] Synced desk time from server: %02d:%02d\n", h, m);
+        }
+    }
+
     JsonArray villagers = doc["villagers"].as<JsonArray>();
     if (villagers.isNull()) return false;
 
