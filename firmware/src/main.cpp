@@ -473,6 +473,7 @@ void setup() {
 
     storageInit();
     configLoad(syncCfg);
+    loadCustomSprites();
     if (!storageLoad(village)) {
         Serial.println("[STORAGE] Starting new Mossglen village (Week 1, Day 1).");
         initVillage(village);

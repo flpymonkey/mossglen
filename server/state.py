@@ -87,6 +87,7 @@ def default_state() -> dict[str, Any]:
         "patron_note": "",
         "villagers": villagers,
         "proposals": [],
+        "custom_buildings": [],
         "chronicle": ["Arrived at Mossglen Hollow. Kettle is on!"],
     }
 

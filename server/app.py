@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import base64
 import os
 from pathlib import Path
 from typing import Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 
 from agents import run_reflection_tick
-from state import load_state
+from sprites import CUSTOM_SLOTS, generate_building_sprite
+from state import load_state, save_state
 
 load_dotenv(Path(__file__).parent / ".env")
 
@@ -46,7 +48,67 @@ def api_sync() -> dict:
         ],
         "latest_chronicle": st["chronicle"][-1] if st["chronicle"] else "",
         "proposals": st["proposals"][-2:],
+        "custom_sprites": [
+            {
+                "slot": b["slot"],
+                "name": b["name"],
+                "x": b["x"],
+                "y": b["y"],
+                "b64": b["bitmap_b64"],
+            }
+            for b in st.get("custom_buildings", [])[:4]
+        ],
     }
+
+
+@app.post("/api/build-proposal/{proposal_idx}")
+async def api_build_proposal(proposal_idx: int) -> dict:
+    """Approve an AI-invented proposal and generate its 64x64 1-bit sprite via Gemini Flash-Lite."""
+    st = load_state()
+    proposals = st.get("proposals", [])
+    if proposal_idx < 0 or proposal_idx >= len(proposals):
+        raise HTTPException(status_code=404, detail="Proposal index out of range")
+
+    prop = proposals[proposal_idx]
+    try:
+        art = await generate_building_sprite(prop["name"], prop["pitch"], prop["buff"])
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    custom = st.setdefault("custom_buildings", [])
+    slot = len(custom) % len(CUSTOM_SLOTS)
+    sx, sy = CUSTOM_SLOTS[slot]
+    entry = {
+        "slot": slot,
+        "name": prop["name"],
+        "by": prop["by"],
+        "pitch": prop["pitch"],
+        "buff": prop["buff"],
+        "x": sx,
+        "y": sy,
+        "model": art["model"],
+        "bitmap_b64": art["bitmap_b64"],
+        "png_b64": art["png_b64"],
+    }
+    # Replace if slot already filled, otherwise append
+    custom = [b for b in custom if b["slot"] != slot]
+    custom.append(entry)
+    custom.sort(key=lambda b: b["slot"])
+    st["custom_buildings"] = custom
+
+    st["chronicle"].append(f"Built AI invention: {prop['name']}!"[:62])
+    st["chronicle"] = st["chronicle"][-24:]
+    save_state(st)
+    return {"built": entry["name"], "slot": slot, "model": art["model"], "shapes": art["shape_count"]}
+
+
+@app.get("/api/sprite/{slot}.png")
+def api_sprite_png(slot: int) -> Response:
+    st = load_state()
+    for b in st.get("custom_buildings", []):
+        if b["slot"] == slot and b.get("png_b64"):
+            return Response(content=base64.b64decode(b["png_b64"]), media_type="image/png")
+    raise HTTPException(status_code=404, detail="Sprite not found")
 
 
 @app.get("/api/state")
@@ -84,9 +146,16 @@ def dashboard() -> str:
         </div>"""
     chron = "".join(f"<li>{c}</li>" for c in reversed(st["chronicle"][-8:]))
     props = "".join(
-        f"<li><strong>{p['name']}</strong> (by {p['by']}): \"{p['pitch']}\" — <em>{p['buff']}</em></li>"
-        for p in reversed(st["proposals"])
+        f"<li><strong>{p['name']}</strong> (by {p['by']}): \"{p['pitch']}\" — <em>{p['buff']}</em> "
+        f"<button onclick='buildProp({idx})'>Draw &amp; Build (Flash-Lite)</button></li>"
+        for idx, p in enumerate(st["proposals"])
     ) or "<li>No AI-invented proposals yet — run a reflection with proposals enabled!</li>"
+    built_html = "".join(
+        f"<div class='card' style='text-align:center'>"
+        f"<img src='/api/sprite/{b['slot']}.png' style='border:2px solid #111;image-rendering:pixelated' /><br>"
+        f"<strong>{b['name']}</strong><br><small>by {b['by']} (slot {b['slot']})</small></div>"
+        for b in st.get("custom_buildings", [])
+    ) or "<p>No AI-invented buildings built yet — click <em>Draw &amp; Build</em> on any proposal below!</p>"
 
     return f"""<!doctype html>
 <html>
@@ -118,6 +187,8 @@ def dashboard() -> str:
     <button onclick="reflect(true)">Wake + Invent Buildings</button>
   </div>
   <div class="grid">{cards}</div>
+  <h3>AI-Built 1-Bit Landmarks (Synced to CrowPanel)</h3>
+  <div class="grid">{built_html}</div>
   <h3>AI-Invented Building Proposals</h3>
   <ul>{props}</ul>
   <h3>Outpost Chronicle</h3>
@@ -130,6 +201,11 @@ def dashboard() -> str:
         headers: {{'Content-Type': 'application/json'}},
         body: JSON.stringify({{ anchor: 'Patron Check-In', patron_note: note || null, ask_proposals: askProposals }})
       }});
+      if (!res.ok) {{ alert(await res.text()); return; }}
+      location.reload();
+    }}
+    async function buildProp(idx) {{
+      const res = await fetch('/api/build-proposal/' + idx, {{ method: 'POST' }});
       if (!res.ok) {{ alert(await res.text()); return; }}
       location.reload();
     }}

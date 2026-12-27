@@ -418,6 +418,16 @@ static void drawDioramaView(DisplayType& d, const VillageState& state, const UiS
                           (i == state.activeLandmark) ? activePct : 100);
     }
 
+    // Draw any Gemini Flash-Lite generated 64x64 1-bit AI buildings cached in LittleFS
+    for (int i = 0; i < MAX_CUSTOM_SPRITES; i++) {
+        const CustomSpriteSlot& sp = customSprites[i];
+        if (!sp.active) continue;
+        int16_t sx = sp.x - (CUSTOM_SPRITE_W / 2);
+        int16_t sy = sp.y - (CUSTOM_SPRITE_H - 6);
+        d.fillRoundRect(sx + 4, sy + 4, CUSTOM_SPRITE_W - 8, CUSTOM_SPRITE_H - 6, 6, GxEPD_WHITE);
+        d.drawBitmap(sx, sy, sp.bitmap, CUSTOM_SPRITE_W, CUSTOM_SPRITE_H, GxEPD_BLACK);
+    }
+
     for (int i = 0; i < NUM_VILLAGERS; i++) {
         const VillagerState& v = state.villagers[i];
         drawVillagerSprite(d, i, v.posX, v.posY,

@@ -5,6 +5,7 @@
 #include <LittleFS.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <mbedtls/base64.h>
 #include <string.h>
 
 #if __has_include("secrets.h")
@@ -14,6 +15,56 @@
 namespace mossglen {
 
 constexpr const char* CONFIG_PATH = "/config.json";
+constexpr const char* CUSTOM_META_PATH = "/custom_meta.json";
+
+CustomSpriteSlot customSprites[MAX_CUSTOM_SPRITES] = {};
+
+static void saveCustomSpritesMeta() {
+    JsonDocument doc;
+    JsonArray arr = doc.to<JsonArray>();
+    for (int i = 0; i < MAX_CUSTOM_SPRITES; i++) {
+        if (!customSprites[i].active) continue;
+        JsonObject o = arr.add<JsonObject>();
+        o["slot"] = i;
+        o["x"] = customSprites[i].x;
+        o["y"] = customSprites[i].y;
+        o["name"] = customSprites[i].name;
+    }
+    File f = LittleFS.open(CUSTOM_META_PATH, "w");
+    if (f) {
+        serializeJson(doc, f);
+        f.close();
+    }
+}
+
+void loadCustomSprites() {
+    memset(customSprites, 0, sizeof(customSprites));
+    if (!LittleFS.exists(CUSTOM_META_PATH)) return;
+    File f = LittleFS.open(CUSTOM_META_PATH, "r");
+    if (!f) return;
+    JsonDocument doc;
+    if (deserializeJson(doc, f)) { f.close(); return; }
+    f.close();
+
+    for (JsonObject o : doc.as<JsonArray>()) {
+        int slot = o["slot"] | -1;
+        if (slot < 0 || slot >= MAX_CUSTOM_SPRITES) continue;
+        char path[24];
+        snprintf(path, sizeof(path), "/custom_%d.bin", slot);
+        if (!LittleFS.exists(path)) continue;
+        File bf = LittleFS.open(path, "r");
+        if (!bf || bf.size() != CUSTOM_SPRITE_BYTES) {
+            if (bf) bf.close();
+            continue;
+        }
+        bf.read(customSprites[slot].bitmap, CUSTOM_SPRITE_BYTES);
+        bf.close();
+        customSprites[slot].active = true;
+        customSprites[slot].x = o["x"] | 44;
+        customSprites[slot].y = o["y"] | 178;
+        strncpy(customSprites[slot].name, o["name"] | "AI Build", sizeof(customSprites[slot].name) - 1);
+    }
+}
 
 const char* getLinkModeName(LinkMode m) {
     switch (m) {
@@ -129,6 +180,45 @@ static bool applySyncJson(VillageState& village, const String& payload) {
         const ChronicleEntry* prev = getChronicleFromNewest(village, 0);
         if (!prev || strcmp(prev->text, latestChron) != 0) {
             addChronicle(village, latestChron);
+        }
+    }
+
+    // Cache any AI-generated 64x64 1-bit building sprites (512 bytes each) into LittleFS
+    JsonArray sprites = doc["custom_sprites"].as<JsonArray>();
+    if (!sprites.isNull()) {
+        bool anySaved = false;
+        for (JsonObject sp : sprites) {
+            int slot = sp["slot"] | -1;
+            const char* b64 = sp["b64"] | "";
+            if (slot < 0 || slot >= MAX_CUSTOM_SPRITES || b64[0] == '\0') continue;
+
+            uint8_t decoded[CUSTOM_SPRITE_BYTES];
+            size_t outLen = 0;
+            int rc = mbedtls_base64_decode(
+                decoded, sizeof(decoded), &outLen,
+                reinterpret_cast<const unsigned char*>(b64), strlen(b64));
+            if (rc == 0 && outLen == CUSTOM_SPRITE_BYTES) {
+                memcpy(customSprites[slot].bitmap, decoded, CUSTOM_SPRITE_BYTES);
+                customSprites[slot].active = true;
+                customSprites[slot].x = sp["x"] | 44;
+                customSprites[slot].y = sp["y"] | 178;
+                strncpy(customSprites[slot].name, sp["name"] | "AI Build", sizeof(customSprites[slot].name) - 1);
+                customSprites[slot].name[sizeof(customSprites[slot].name) - 1] = '\0';
+
+                char path[24];
+                snprintf(path, sizeof(path), "/custom_%d.bin", slot);
+                File bf = LittleFS.open(path, "w");
+                if (bf) {
+                    bf.write(decoded, CUSTOM_SPRITE_BYTES);
+                    bf.close();
+                }
+                Serial.printf("[SPRITE] Cached AI building '%s' (slot %d, 512B)\n",
+                              customSprites[slot].name, slot);
+                anySaved = true;
+            }
+        }
+        if (anySaved) {
+            saveCustomSpritesMeta();
         }
     }
     return true;

@@ -19,11 +19,27 @@ struct SyncConfig {
     char cloudUrl[96]; // e.g. "https://mossglen-xyz.a.run.app"
 };
 
+constexpr int MAX_CUSTOM_SPRITES   = 4;
+constexpr int CUSTOM_SPRITE_W      = 64;
+constexpr int CUSTOM_SPRITE_H      = 64;
+constexpr int CUSTOM_SPRITE_BYTES  = (CUSTOM_SPRITE_W * CUSTOM_SPRITE_H) / 8; // 512 bytes
+
+struct CustomSpriteSlot {
+    bool active;
+    int16_t x;
+    int16_t y;
+    char name[28];
+    uint8_t bitmap[CUSTOM_SPRITE_BYTES];
+};
+
+extern CustomSpriteSlot customSprites[MAX_CUSTOM_SPRITES];
+
 const char* getLinkModeName(LinkMode m);
 bool configLoad(SyncConfig& cfg);
 bool configSave(const SyncConfig& cfg);
 void configClear(SyncConfig& cfg);
 void configPrint(const SyncConfig& cfg);
+void loadCustomSprites();
 
 // Runs the 3-tier auto-detection cascade:
 //   1. USB-PI (1.5s serial [SYNC_REQ] handshake -> zero Wi-Fi)
